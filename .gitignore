@@ -1,0 +1,16 @@
+.build/
+.swiftpm/
+build/
+.DS_Store
+.venv-*/
+*.dmg
+*.zip
+*.tar.gz
+**/*.egg-info/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+benchmarks/VibeVoice/
+benchmarks/audio/

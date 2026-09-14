@@ -1,0 +1,42 @@
+{
+  "model": "Qwen/Qwen3-ASR-1.7B",
+  "device": "mps",
+  "dtype": "torch.float16",
+  "python": "3.12.13",
+  "torch": "2.14.0",
+  "load_seconds": 16.157,
+  "rss_mb": 236.2,
+  "mps_allocated_mb": 3907.7,
+  "cases": [
+    {
+      "file": "cantonese.wav",
+      "language": "Cantonese",
+      "text": "我哋而家先测试语音输入，睇下呢个模型可唔可以准确识别广东话同埋中英文夹杂。",
+      "seconds": 1.432,
+      "runs_seconds": [
+        2.415,
+        1.432
+      ]
+    },
+    {
+      "file": "mandarin.wav",
+      "language": "Chinese",
+      "text": "嗯，我觉得我们可以先做一个简单的版本，然后呢，重点优化粤语和各种地方口音，最后再把杂乱的想法整理成清晰的文字。",
+      "seconds": 1.604,
+      "runs_seconds": [
+        1.594,
+        1.604
+      ]
+    },
+    {
+      "file": "mixed.wav",
+      "language": "English",
+      "text": "今天我们要 review OpenTypeless 的 ASR latency，然后把 benchmark results 发给团队。",
+      "seconds": 0.967,
+      "runs_seconds": [
+        0.981,
+        0.967
+      ]
+    }
+  ]
+}

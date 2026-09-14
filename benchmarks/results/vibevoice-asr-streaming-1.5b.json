@@ -1,0 +1,35 @@
+{
+  "model": "microsoft/VibeVoice-ASR-Streaming-1.5B",
+  "device": "mps",
+  "dtype": "torch.float32",
+  "chunk_seconds": 2.9333,
+  "lookahead_seconds": 0.5333,
+  "cases": [
+    {
+      "file": "mandarin.wav",
+      "audio_seconds": 11.5,
+      "generation_seconds": 73.37,
+      "rtf": 6.38,
+      "text": "Speaker 0:嗯，我觉得我们可以先做一个简单的版本，然后呢，重点优化粤语和各种地方口音，最后再把杂乱的想法整理成清晰的文字。"
+    },
+    {
+      "file": "mixed.wav",
+      "audio_seconds": 8.13,
+      "generation_seconds": 90.89,
+      "rtf": 11.175,
+      "text": "Speaker 0:今天我们要 review open type letter A S R latency，然后把 benchmark results 发给团队。"
+    },
+    {
+      "file": "cantonese.wav",
+      "audio_seconds": 7.72,
+      "generation_seconds": 49.93,
+      "rtf": 6.465,
+      "text": "Speaker 0:我哋而家先測試粵音輸入，喺下個無形學唔可以準確識別廣東話，同埋中英文夾雜。"
+    }
+  ],
+  "notes": [
+    "官方 streaming demo 可在 MPS 上加载并推理。",
+    "官方文档的推荐路径是 NVIDIA CUDA/Docker；本次 Mac 测试使用 CPU fallback dtype=torch.float32。",
+    "输出自带 Speaker 0 前缀；中英混说和粤语样例出现明显识别错误。"
+  ]
+}

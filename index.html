@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f7f2" />
+    <title>Open Typeless · 语音输入</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Open Typeless 首页">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span>open typeless</span>
+        </a>
+        <div class="topbar-meta">
+          <span class="status-dot"></span>
+          <span id="support-status">浏览器语音识别</span>
+          <button class="icon-button" id="clear-all" title="清空内容" aria-label="清空内容">⌫</button>
+        </div>
+      </header>
+
+      <section class="intro">
+        <p class="eyebrow">VOICE FIRST · OPEN SOURCE</p>
+        <h1>说出来，变成<br /><em>可以直接使用的文字。</em></h1>
+        <p class="lede">一个轻量、私密的语音输入工作台。先从浏览器里的即时识别开始，再把你的想法整理成合适的语气。</p>
+      </section>
+
+      <section class="workspace" aria-label="语音输入工作台">
+        <div class="capture-panel panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-kicker">01 / CAPTURE</span>
+              <h2>录一段话</h2>
+            </div>
+            <label class="language-select">
+              <span class="sr-only">识别语言</span>
+              <select id="language">
+                <option value="zh-CN">中文</option>
+                <option value="en-US">English</option>
+                <option value="ja-JP">日本語</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="record-zone" id="record-zone">
+            <button class="record-button" id="record-button" aria-label="开始录音">
+              <span class="record-ring"></span>
+              <span class="record-icon"></span>
+            </button>
+            <p class="record-label" id="record-label">点击开始说话</p>
+            <p class="record-hint">再次点击结束 · 识别结果只保留在当前页面</p>
+          </div>
+
+          <div class="waveform" id="waveform" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+
+          <div class="transcript-wrap">
+            <div class="field-label"><span>识别文本</span><span id="word-count">0 字</span></div>
+            <textarea id="transcript" placeholder="录音后，文字会出现在这里。你也可以直接粘贴或输入文本。" spellcheck="false"></textarea>
+          </div>
+        </div>
+
+        <div class="transform-panel panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-kicker">02 / SHAPE</span>
+              <h2>整理你的表达</h2>
+            </div>
+            <span class="local-badge"><span></span> 本地处理</span>
+          </div>
+
+          <div class="mode-grid" role="group" aria-label="文本整理模式">
+            <button class="mode-button active" data-mode="clean"><span class="mode-icon">✦</span><span><strong>自然整理</strong><small>去掉口头禅，补上标点</small></span></button>
+            <button class="mode-button" data-mode="concise"><span class="mode-icon">↘</span><span><strong>简洁一点</strong><small>压缩重复表达</small></span></button>
+            <button class="mode-button" data-mode="formal"><span class="mode-icon">Aa</span><span><strong>正式语气</strong><small>适合邮件与文档</small></span></button>
+            <button class="mode-button" data-mode="bullets"><span class="mode-icon">☷</span><span><strong>变成要点</strong><small>按句子拆成清单</small></span></button>
+          </div>
+
+          <div class="output-wrap">
+            <div class="field-label"><span>整理结果</span><button class="copy-button" id="copy-output" disabled>复制</button></div>
+            <div class="output" id="output"><span class="output-placeholder">选择一种整理方式，结果会显示在这里。</span></div>
+          </div>
+
+          <div class="action-row">
+            <button class="primary-button" id="transform-button"><span>✦</span> 整理文本</button>
+            <button class="secondary-button" id="use-output" disabled>替换左侧文本</button>
+          </div>
+          <p class="privacy-note"><span>◌</span> 目前所有转换都在你的设备上完成，不会上传录音或文字。</p>
+        </div>
+      </section>
+
+      <footer class="footer"><span>OPEN TYPELESS / MVP 0.1</span><span>Web Speech API + local transforms</span></footer>
+    </main>
+    <script src="./asr.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
