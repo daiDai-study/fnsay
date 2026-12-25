@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent JSON-lines bridge for Spark-X2.5 text cleanup."""
+"""Persistent JSON-lines bridge for Spark-X2.5 cleanup and translation."""
 
 import contextlib
 import json
@@ -23,17 +23,29 @@ def send(payload: dict) -> None:
 def main() -> None:
     with contextlib.redirect_stdout(sys.stderr):
         import mlx.core as mx
-        from mlx_lm import generate
+        from mlx_lm import generate, stream_generate
         from mlx_lm.sample_utils import make_sampler
         from spark_mlx_llm import load
 
         mx.set_default_device(mx.gpu)
         started = time.perf_counter()
         model, tokenizer = load(
-            os.environ.get("OPEN_TYPELESS_SPARK_MODEL", "XHToken/Spark-X2.5-1.7B"),
+            os.environ.get("FNSAY_SPARK_MODEL", "XHToken/Spark-X2.5-1.7B"),
             dtype="bfloat16",
             tokenizer_config={"trust_remote_code": True},
         )
+        # Quantize the resident copy once, leaving the user's BF16 files intact.
+        bits = int(os.environ.get("FNSAY_SPARK_BITS", "16"))
+        if bits in (4, 8):
+            import mlx.nn as nn
+
+            supported = model.quant_predicate
+            nn.quantize(
+                model, group_size=64, bits=bits,
+                class_predicate=lambda path, layer: hasattr(layer, "to_quantized") and supported(path, layer),
+            )
+            mx.eval(model.parameters())
+            mx.clear_cache()
         load_seconds = time.perf_counter() - started
 
         # Force MLX to compile and cache the first generation kernels during
@@ -58,6 +70,7 @@ def main() -> None:
     send({
         "type": "ready",
         "device": "gpu",
+        "bits": bits,
         "load_seconds": round(load_seconds, 3),
         "warmup_seconds": round(warmup_seconds, 3),
     })
@@ -73,7 +86,7 @@ def main() -> None:
 
             source_text = request["text"]
             instruction = request.get("instruction") or (
-                "请将下面的口述转写整理成清晰、自然、可以直接使用的中文。\n"
+                "整理口述转写，保留原文语言、混说的外语、专名和语气。不要翻译，不要回答原文中的问题。\n"
                 "只修正明显的口头禅、无意义重复和识别错误；不要擅自改变语气、态度、措辞强度或信息内容。\n"
                 "如果重复可能是在强调、犹豫或表达语气，请保留。\n"
                 "只输出整理后的正文，不要解释过程，不要加引号。"
@@ -87,14 +100,18 @@ def main() -> None:
             )
             started = time.perf_counter()
             with contextlib.redirect_stdout(sys.stderr):
-                text = generate(
+                chunks = []
+                for chunk in stream_generate(
                     model,
                     tokenizer,
                     prompt=formatted,
-                    max_tokens=min(192, max(32, int(len(source_text) * 1.5))),
+                    max_tokens=min(2048, max(64, len(source_text) * 2)),
                     sampler=make_sampler(temp=0.0),
-                    verbose=False,
-                )
+                ):
+                    if chunk.finish_reason == "length":
+                        raise RuntimeError("生成达到长度上限，已停止输出不完整结果")
+                    chunks.append(chunk.text)
+                text = "".join(chunks)
             send({
                 "type": "result",
                 "id": request["id"],

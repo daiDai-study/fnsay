@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import threading
@@ -11,6 +12,10 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+SPOKENLY_ID = "cserb/Spokenly-Cleanup-1-MLX-8bit"
+SPOKENLY_REVISION = "0a81afa8a4ba33f4621a8206ec49e7c1b6ef1068"
+SPOKENLY_SHA256 = "fcc65b020f51c84e2133945300f8d8b76928f2f67f35f5607661e27c7d5f25be"
 
 
 def probe_latency(url: str, attempts: int = 3) -> tuple[bool, float]:
@@ -65,22 +70,23 @@ def choose_source(hf_model_id: str, modelscope_model_id: str) -> tuple[str, floa
     raise RuntimeError("Hugging Face 和 ModelScope 当前都无法连接")
 
 
-def download_hugging_face(model_id: str, destination: Path) -> Path:
+def download_hugging_face(model_id: str, destination: Path, revision: str | None = None) -> Path:
     from huggingface_hub import snapshot_download
 
     return Path(
         snapshot_download(
             repo_id=model_id,
+            revision=revision,
             local_dir=str(destination),
         )
     )
 
 
-def estimate_hugging_face_size(model_id: str) -> int | None:
+def estimate_hugging_face_size(model_id: str, revision: str | None = None) -> int | None:
     try:
         from huggingface_hub import snapshot_download
 
-        files = snapshot_download(repo_id=model_id, dry_run=True)
+        files = snapshot_download(repo_id=model_id, revision=revision, dry_run=True)
         total = sum(int(getattr(item, "file_size", 0) or 0) for item in files)
         return total or None
     except Exception:
@@ -137,7 +143,11 @@ def main() -> None:
     destination = Path(destination_arg).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     hf_latency = ms_latency = float("inf")
-    if requested_source == "automatic":
+    revision = SPOKENLY_REVISION if hf_model_id == SPOKENLY_ID else None
+    if hf_model_id == SPOKENLY_ID:
+        # This specific MLX conversion is only supported from Hugging Face.
+        source = "huggingFace"
+    elif requested_source == "automatic":
         source, hf_latency, ms_latency = choose_source(hf_model_id, modelscope_model_id)
     else:
         source = requested_source
@@ -149,7 +159,7 @@ def main() -> None:
         selection["modelScopeLatencyMs"] = round(ms_latency * 1000)
     print(json.dumps(selection, ensure_ascii=False), flush=True)
     model_id = modelscope_model_id if source == "modelScope" else hf_model_id
-    total = estimate_hugging_face_size(model_id) if source == "huggingFace" else None
+    total = estimate_hugging_face_size(model_id, revision) if source == "huggingFace" else None
     stop = threading.Event()
     monitor = threading.Thread(target=monitor_progress, args=(destination, total, stop), daemon=True)
     monitor.start()
@@ -157,7 +167,11 @@ def main() -> None:
         if source == "modelScope":
             model_path = download_model_scope(model_id, destination)
         elif source == "huggingFace":
-            model_path = download_hugging_face(model_id, destination)
+            model_path = download_hugging_face(model_id, destination, revision)
+            if model_id == SPOKENLY_ID:
+                with (model_path / "model.safetensors").open("rb") as weights:
+                    if hashlib.file_digest(weights, "sha256").hexdigest() != SPOKENLY_SHA256:
+                        raise RuntimeError("Spokenly 权重校验失败，请重新下载")
         else:
             raise RuntimeError(f"未知下载来源：{source}")
     finally:
@@ -174,6 +188,8 @@ def main() -> None:
         "path": str(model_path),
         "descriptor": descriptor,
     }
+    if revision:
+        manifest["revision"] = revision
     (destination / "model-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )

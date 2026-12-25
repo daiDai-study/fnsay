@@ -7,28 +7,22 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
     private var audioFile: AVAudioFile?
     private var audioURL: URL?
     private var tapInstalled = false
-    private var cancelled = false
-    private var localeIdentifier = "zh-CN"
+    private var session = UUID()
+    private var localeIdentifier = "auto"
     private var onTranscript: ((String, Bool) -> Void)?
     private var onState: ((RecognitionState) -> Void)?
     private var onError: ((String) -> Void)?
 
     var isOnDeviceRecognitionAvailable: Bool { true }
-    private let backend: QwenASRBackend
+    private(set) var lastTiming: RecognitionTiming?
+    let backend: LocalASRBackend
 
-    init(backend: QwenASRBackend = .mlx8bit) {
+    init(backend: LocalASRBackend = .mlx8bit) {
         self.backend = backend
         self.client = QwenModelClient(backend: backend)
     }
 
-    var engineName: String {
-        switch backend {
-        case .mlx4bit: return "Qwen3-ASR 1.7B · MLX 4-bit"
-        case .mlx8bit: return "Qwen3-ASR 1.7B · MLX 8-bit"
-        case .mlx06B4bit: return "Qwen3-ASR 0.6B · MLX 4-bit"
-        case .mlx06B8bit: return "Qwen3-ASR 0.6B · MLX 8-bit"
-        }
-    }
+    var engineName: String { backend.name }
 
     func warmUp() {
         client.warmUp()
@@ -41,7 +35,7 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
         onError: @escaping (String) -> Void
     ) {
         cancel()
-        cancelled = false
+        let id = session
         self.localeIdentifier = localeIdentifier
         self.onTranscript = onTranscript
         self.onState = onState
@@ -50,7 +44,7 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
 
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] allowed in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.session == id else { return }
                 if allowed { self.beginCapture() }
                 else { onError("请允许麦克风权限") }
             }
@@ -58,15 +52,24 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
     }
 
     func stop() {
-        finishCapture()
-        guard !cancelled, let audioURL else { return }
+        let stopped = ProcessInfo.processInfo.systemUptime
+        let duration = finishCapture()
+        let stopTime = ProcessInfo.processInfo.systemUptime - stopped
+        guard let audioURL else { return }
+        let id = session
         onState?(.finishing)
         client.transcribe(audioURL: audioURL, language: modelLanguage) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self, !self.cancelled else { return }
+                guard let self, self.session == id else { return }
                 try? FileManager.default.removeItem(at: audioURL)
+                self.audioURL = nil
                 switch result {
                 case .success(let transcription):
+                    self.lastTiming = RecognitionTiming(
+                        audio: duration, stop: stopTime, worker: transcription.seconds,
+                        audioRead: transcription.audioSeconds, prefetch: transcription.prefetch,
+                        prefetchPercent: transcription.prefetchPercent, prefetchSeconds: transcription.prefetchSeconds
+                    )
                     self.onState?(.idle)
                     self.onTranscript?(transcription.text, true)
                 case .failure(let error):
@@ -77,7 +80,8 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
     }
 
     func cancel() {
-        cancelled = true
+        session = UUID()
+        lastTiming = nil
         finishCapture()
         if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
         audioURL = nil
@@ -86,8 +90,12 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
     private func beginCapture() {
         let input = audioEngine.inputNode
         let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else {
+            onError?("没有可用的麦克风，请检查声音输入设备")
+            return
+        }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("open-typeless-\(UUID().uuidString).wav")
+            .appendingPathComponent("fnsay-\(UUID().uuidString).wav")
         do {
             audioFile = try AVAudioFile(
                 forWriting: url,
@@ -102,20 +110,25 @@ final class QwenSpeechRecognitionService: SpeechRecognitionServicing {
             tapInstalled = true
             audioEngine.prepare()
             try audioEngine.start()
+            client.setRecording(true)
             onState?(.recording)
         } catch {
-            finishCapture()
+            cancel()
             onError?("无法启动本地录音：\(error.localizedDescription)")
         }
     }
 
-    private func finishCapture() {
+    @discardableResult
+    private func finishCapture() -> Double {
+        if tapInstalled { client.setRecording(false) }
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        guard let file = audioFile else { return 0 }
         audioFile = nil
+        return Double(file.length) / file.processingFormat.sampleRate
     }
 
     private var modelLanguage: String? {

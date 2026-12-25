@@ -3,15 +3,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "OpenTypeless",
+    name: "FnSay",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "OpenTypeless", targets: ["OpenTypeless"])
+        .executable(name: "FnSay", targets: ["FnSay"])
     ],
     targets: [
-        .executableTarget(
-            name: "OpenTypeless",
-            path: "Sources/OpenTypeless"
-        )
+        .executableTarget(name: "FnSay")
     ]
 )

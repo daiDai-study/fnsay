@@ -25,55 +25,82 @@ enum ModelDownloadSource: String, CaseIterable, Identifiable {
 }
 
 enum LocalModelDescriptor: String, CaseIterable, Identifiable {
+    case cohereFull
+    case spokenly
+    case cohereNano
+    case nemotron35
+    case phonon2
     case qwenMLX4Bit
     case qwenMLX8Bit
     case qwen06BMLX4Bit
     case qwen06BMLX8Bit
+    case senseVoice
+    case whisperBase
+    case whisperEnglish
     case spark
 
     var id: String { rawValue }
     var modelID: String {
         switch self {
+        case .cohereFull: return "mlx-community/cohere-transcribe-2.0-8bit"
+        case .spokenly: return "cserb/Spokenly-Cleanup-1-MLX-8bit"
+        case .cohereNano: return "mlx-community/cohere-transcribe-2.0-nano-8bit"
+        case .nemotron35: return "mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit"
+        case .phonon2: return "mlx-community/Phonon-2"
         case .qwenMLX4Bit: return "mlx-community/Qwen3-ASR-1.7B-4bit"
         case .qwenMLX8Bit: return "mlx-community/Qwen3-ASR-1.7B-8bit"
         case .qwen06BMLX4Bit: return "mlx-community/Qwen3-ASR-0.6B-4bit"
         case .qwen06BMLX8Bit: return "mlx-community/Qwen3-ASR-0.6B-8bit"
+        case .senseVoice: return "mlx-community/SenseVoiceSmall"
+        case .whisperBase: return "mlx-community/whisper-base-asr-fp16"
+        case .whisperEnglish: return "mlx-community/whisper-base.en-asr-fp16"
         case .spark: return "XHToken/Spark-X2.5-1.7B"
         }
     }
 
-    var modelScopeID: String {
-        switch self {
-        case .qwenMLX4Bit: return "mlx-community/Qwen3-ASR-1.7B-4bit"
-        case .qwenMLX8Bit: return "mlx-community/Qwen3-ASR-1.7B-8bit"
-        case .qwen06BMLX4Bit: return "mlx-community/Qwen3-ASR-0.6B-4bit"
-        case .qwen06BMLX8Bit: return "mlx-community/Qwen3-ASR-0.6B-8bit"
-        case .spark: return "XHToken/Spark-X2.5-1.7B"
-        }
-    }
+    var modelScopeID: String { modelID }
     var displayName: String {
         switch self {
+        case .cohereFull, .cohereNano: return "\(variant) · 8-bit"
+        case .spokenly: return "\(variant) · 运行时 4-bit"
+        case .nemotron35: return "Nemotron 3.5 ASR 0.6B · 8-bit"
+        case .phonon2: return "Phonon-2 · MLX"
         case .qwenMLX4Bit: return "Qwen3-ASR-1.7B · MLX 4-bit"
         case .qwenMLX8Bit: return "Qwen3-ASR-1.7B · MLX 8-bit"
         case .qwen06BMLX4Bit: return "Qwen3-ASR-0.6B · MLX 4-bit"
         case .qwen06BMLX8Bit: return "Qwen3-ASR-0.6B · MLX 8-bit"
+        case .senseVoice: return "SenseVoice Small · MLX"
+        case .whisperBase: return "Whisper Base · FP16"
+        case .whisperEnglish: return "Whisper Base.en · FP16"
         case .spark: return "Spark-X2.5-1.7B"
         }
     }
     var variant: String {
         switch self {
+        case .cohereFull: return "Cohere Transcribe 2 完整版"
+        case .spokenly: return "Spokenly Cleanup 1 0.6B"
+        case .cohereNano: return "Cohere Transcribe 2 Nano"
+        case .nemotron35: return "Nemotron 3.5 ASR 0.6B"
+        case .phonon2: return "Phonon-2"
         case .qwenMLX4Bit: return "Qwen3-ASR-1.7B · 4-bit"
         case .qwenMLX8Bit: return "Qwen3-ASR-1.7B · 8-bit"
         case .qwen06BMLX4Bit: return "Qwen3-ASR-0.6B · 4-bit"
         case .qwen06BMLX8Bit: return "Qwen3-ASR-0.6B · 8-bit"
+        case .senseVoice: return "SenseVoice Small"
+        case .whisperBase: return "Whisper Base"
+        case .whisperEnglish: return "Whisper Base.en"
         case .spark: return "Spark-X2.5-1.7B"
         }
     }
+    var isTextModel: Bool { self == .spokenly || self == .spark }
     var environmentName: String {
-        switch self {
-        case .qwenMLX4Bit, .qwenMLX8Bit, .qwen06BMLX4Bit, .qwen06BMLX8Bit: return ".venv-qwen-mlx"
-        case .spark: return ".venv-spark"
-        }
+        isTextModel ? ".venv-spark" : ".venv-qwen-mlx"
+    }
+    var englishOnly: Bool { self == .whisperEnglish || self == .phonon2 }
+    var languageSupport: String {
+        if self == .spokenly { return "中英文整理" }
+        if self == .spark { return "整理与翻译" }
+        return englishOnly ? "仅英文" : "中英文"
     }
 }
 
@@ -105,6 +132,7 @@ final class LocalModelManager: ObservableObject {
     private var processes: [LocalModelDescriptor: Process] = [:]
     private var outputBuffers: [LocalModelDescriptor: Data] = [:]
     private var cancelledModels: Set<LocalModelDescriptor> = []
+    var onAvailabilityChange: (() -> Void)?
 
     init() {
         downloadSource = ModelDownloadSource(
@@ -183,6 +211,7 @@ final class LocalModelManager: ObservableObject {
                     self.states[model] = .notDownloaded
                 } else if process.terminationStatus == 0, Self.isDownloaded(model) {
                     self.states[model] = .downloaded
+                    self.onAvailabilityChange?()
                 } else {
                     self.states[model] = .failed(message?.components(separatedBy: "\n").last ?? "下载失败")
                 }
@@ -271,15 +300,24 @@ final class LocalModelManager: ObservableObject {
             }
         }
         states[model] = .notDownloaded
+        onAvailabilityChange?()
         downloadBytes[model] = nil
         downloadSpeed[model] = nil
     }
 
     nonisolated static func isDownloaded(_ model: LocalModelDescriptor) -> Bool {
-        if let path = modelPath(for: model), hasModelFiles(at: URL(fileURLWithPath: path)) {
-            return true
-        }
+        modelPath(for: model) != nil
+    }
 
+    nonisolated static func modelPath(for model: LocalModelDescriptor) -> String? {
+        let manifestURL = modelRoot(for: model).appendingPathComponent("model-manifest.json")
+        if let data = try? Data(contentsOf: manifestURL),
+           let manifest = try? JSONDecoder().decode(LocalModelManifest.self, from: data),
+           manifest.modelID == model.modelID,
+           hasModelFiles(at: URL(fileURLWithPath: manifest.path)) { return manifest.path }
+
+        // Spokenly requires the pinned, verified MLX conversion from our downloader.
+        guard model != .spokenly else { return nil }
         // Keep recognizing older Hugging Face cache entries created by previous builds.
         let folder = model.modelID.replacingOccurrences(of: "/", with: "--")
         let modelRoot = huggingFaceCacheRoot().appendingPathComponent("models--\(folder)/snapshots")
@@ -287,17 +325,8 @@ final class LocalModelManager: ObservableObject {
             at: modelRoot,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else { return false }
-        return snapshots.contains { hasModelFiles(at: $0) }
-    }
-
-    nonisolated static func modelPath(for model: LocalModelDescriptor) -> String? {
-        let manifestURL = modelRoot(for: model).appendingPathComponent("model-manifest.json")
-        guard let data = try? Data(contentsOf: manifestURL),
-              let manifest = try? JSONDecoder().decode(LocalModelManifest.self, from: data),
-              manifest.modelID == model.modelID,
-              hasModelFiles(at: URL(fileURLWithPath: manifest.path)) else { return nil }
-        return manifest.path
+        ) else { return nil }
+        return snapshots.first(where: { hasModelFiles(at: $0) })?.path
     }
 
     nonisolated static func modelSource(for model: LocalModelDescriptor) -> ModelDownloadSource? {
@@ -311,12 +340,19 @@ final class LocalModelManager: ObservableObject {
         modelCacheRoot().appendingPathComponent(model.rawValue, isDirectory: true)
     }
 
-    private nonisolated static func modelCacheRoot() -> URL {
-        if let explicit = ProcessInfo.processInfo.environment["OPEN_TYPELESS_MODEL_CACHE"], !explicit.isEmpty {
+    nonisolated static func modelCacheRoot(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        if let explicit = RuntimeLocator.override("MODEL_CACHE", in: environment) {
             return URL(fileURLWithPath: explicit, isDirectory: true)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cache/open-typeless/models", isDirectory: true)
+        // Existing manifests contain absolute paths. Reuse that cache in place.
+        let current = home.appendingPathComponent(".cache/fnsay/models", isDirectory: true)
+        let legacy = home.appendingPathComponent(".cache/open-typeless/models", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: current.path),
+           FileManager.default.fileExists(atPath: legacy.path) { return legacy }
+        return current
     }
 
     private nonisolated static func hasModelFiles(at directory: URL) -> Bool {

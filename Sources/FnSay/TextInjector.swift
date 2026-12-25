@@ -33,7 +33,9 @@ enum TextInjector {
     }
 
     static func restore(_ target: Target) {
-        target.application?.activate(options: [.activateIgnoringOtherApps])
+        if target.application?.isActive != true {
+            target.application?.activate(options: [.activateIgnoringOtherApps])
+        }
         guard let element = target.focusedElement else { return }
         AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         if let selectedRange = target.selectedRange {

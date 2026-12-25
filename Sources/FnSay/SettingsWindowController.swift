@@ -7,16 +7,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
 
     private init(model: AppModel) {
-        let content = SettingsView().environmentObject(model)
+        let content = SettingsView().environmentObject(model).environmentObject(model.models)
         let hosting = NSHostingController(rootView: content)
         window = NSWindow(contentViewController: hosting)
-        window.title = "Open Typeless 设置"
+        window.title = "FnSay 设置"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
         window.isOpaque = true
-        window.backgroundColor = .windowBackgroundColor
-        window.setContentSize(NSSize(width: 680, height: 760))
-        window.minSize = NSSize(width: 620, height: 660)
+        window.appearance = NSAppearance(named: .aqua)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .white
+        window.setContentSize(NSSize(width: 680, height: 620))
+        window.contentMinSize = NSSize(width: 620, height: 550)
         window.center()
         super.init()
         window.delegate = self

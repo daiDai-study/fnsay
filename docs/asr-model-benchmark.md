@@ -1,5 +1,7 @@
 # ASR 模型初测
 
+> 这是首次发布前的历史测试。当前默认模型和 MLX 横向对比见[本机延迟测试](local-performance.md)。
+
 测试机器：Apple M5，10 核，16GB 内存，macOS 26.5.1。音频为本机 `say` 生成的固定测试集，包含普通话、中英混说和粤语三段，采样率 16kHz。结果用于判断 macOS MVP 的第一版本地引擎，不等同于公开数据集上的 WER。
 
 ## 结果
@@ -15,7 +17,7 @@ Qwen 的完整输出在 [`qwen3-asr-1.7b.json`](../benchmarks/results/qwen3-asr-
 
 第一版 macOS 本地 ASR 应优先采用 Qwen3-ASR。它的模型卡明确覆盖 Cantonese 和 22 种中文方言，本机 MPS 热启动速度也足以支持“按 Fn 结束，再转写”的工作流。先不把 streaming 作为硬要求，用户按 Fn 开始、再按 Fn 结束后执行一次短音频转写。
 
-应用只提供 Qwen3-ASR 的 MLX 4-bit 和 8-bit 后端。MLX 8-bit 在本机启动测试中加载约 2.07 秒、静音预热约 0.42 秒，两段热转写分别约 1.06 秒和 0.69 秒，因此新安装默认使用 MLX 8-bit。
+v0.1.0 只提供 Qwen3-ASR 的 MLX 4-bit 和 8-bit 后端。MLX 8-bit 在当时的本机启动测试中加载约 2.07 秒、静音预热约 0.42 秒，两段热转写分别约 1.06 秒和 0.69 秒，因此当时默认使用 MLX 8-bit。
 
 VibeVoice 的流式能力在架构上很有吸引力，但当前 Mac 结果不适合作为默认引擎：FP32 推理慢于实时 6–11 倍，且目标模型官方主要围绕 CUDA 验证。它可以保留为实验性后端，等 CPU 量化版或 Apple Silicon 优化实现成熟后再评估。
 

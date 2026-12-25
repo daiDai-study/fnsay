@@ -1,7 +1,10 @@
 import Foundation
 
-final class SparkModelClient {
-    private let queue = DispatchQueue(label: "org.opentypeless.spark-client")
+final class LocalTextModelClient {
+    let variant: LocalTextModel
+    init(variant: LocalTextModel) { self.variant = variant }
+    deinit { process?.terminate() }
+    private let queue = DispatchQueue(label: "io.github.daidai-study.fnsay.text-client")
     private var process: Process?
     private var inputPipe: Pipe?
     private var outputBuffer = Data()
@@ -26,7 +29,7 @@ final class SparkModelClient {
                     "type": "rewrite", "id": id, "text": text, "instruction": instruction,
                 ]
                 let data = try JSONSerialization.data(withJSONObject: payload)
-                inputPipe.fileHandleForWriting.write(data + Data([0x0A]))
+                try inputPipe.fileHandleForWriting.write(contentsOf: data + Data([0x0A]))
             } catch {
                 self.callbacks.removeValue(forKey: id)
                 completion(.failure(error))
@@ -36,8 +39,13 @@ final class SparkModelClient {
 
     private func startIfNeeded() {
         if process?.isRunning == true { return }
-        guard let python = RuntimeLocator.python(environmentName: ".venv-spark"),
-              let script = Bundle.main.url(forResource: "spark_llm_server", withExtension: "py") else { return }
+        inputPipe = nil
+        outputBuffer.removeAll()
+        let descriptor = variant.descriptor
+        let worker = variant == .spokenly ? "spokenly_cleanup_server" : "spark_llm_server"
+        guard let python = RuntimeLocator.python(environmentName: descriptor.environmentName),
+              let modelPath = LocalModelManager.modelPath(for: descriptor),
+              let script = Bundle.main.url(forResource: worker, withExtension: "py") else { return }
         let process = Process()
         let input = Pipe()
         let output = Pipe()
@@ -47,23 +55,32 @@ final class SparkModelClient {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = error
-        let modelPath = LocalModelManager.modelPath(for: .spark)
-        process.environment = RuntimeLocator.environment(for: python, merging: [
+        var environment = [
             "PYTHONUNBUFFERED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
-            "OPEN_TYPELESS_SPARK_MODEL": modelPath ?? "XHToken/Spark-X2.5-1.7B",
-        ])
+            "HF_HUB_OFFLINE": "1",
+        ]
+        switch variant {
+        case .spokenly:
+            environment["FNSAY_SPOKENLY_MODEL"] = modelPath
+        case .spark(let precision):
+            environment["FNSAY_SPARK_MODEL"] = modelPath
+            environment["FNSAY_SPARK_BITS"] = precision == .sparkFast ? "4" : "16"
+        }
+        process.environment = RuntimeLocator.environment(for: python, merging: environment)
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
             self?.queue.async { self?.consume(data) }
         }
-        error.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if !data.isEmpty, let message = String(data: data, encoding: .utf8) { NSLog("Spark: %@", message) }
-        }
-        process.terminationHandler = { [weak self] _ in
-            self?.queue.async { self?.failAll(ClientError.runtimeStopped) }
+        // Exceptions from tokenizers can contain private transcripts.
+        error.fileHandleForReading.readabilityHandler = { handle in _ = handle.availableData }
+        process.terminationHandler = { [weak self] stopped in
+            self?.queue.async {
+                guard self?.process === stopped else { return }
+                self?.inputPipe = nil
+                self?.failAll(ClientError.runtimeStopped)
+            }
         }
         do {
             try process.run()
@@ -99,8 +116,8 @@ final class SparkModelClient {
         case rewriteFailed(String)
         var errorDescription: String? {
             switch self {
-            case .runtimeUnavailable: return "找不到 Spark 本地运行环境"
-            case .runtimeStopped: return "Spark 本地进程已停止"
+            case .runtimeUnavailable: return "找不到本地语言模型或运行环境"
+            case .runtimeStopped: return "本地语言模型进程已停止"
             case .rewriteFailed(let message): return "文本整理失败：\(message)"
             }
         }

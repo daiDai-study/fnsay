@@ -1,33 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="surface" x1="190" y1="120" x2="850" y2="930" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#24281D"/>
-      <stop offset="0.55" stop-color="#141710"/>
-      <stop offset="1" stop-color="#090B08"/>
+      <stop offset="0" stop-color="#286BFF"/>
+      <stop offset="0.55" stop-color="#4C3BDB"/>
+      <stop offset="1" stop-color="#893AF4"/>
     </linearGradient>
     <linearGradient id="signal" x1="300" y1="300" x2="700" y2="750" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#E9FF83"/>
-      <stop offset="1" stop-color="#B9E83F"/>
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DFFBFF"/>
     </linearGradient>
     <radialGradient id="glow" cx="50%" cy="44%" r="52%">
-      <stop offset="0" stop-color="#D7FA58" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#D7FA58" stop-opacity="0"/>
+      <stop offset="0" stop-color="#B3C8FF" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#B3C8FF" stop-opacity="0"/>
     </radialGradient>
     <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
-      <feDropShadow dx="0" dy="25" stdDeviation="32" flood-color="#000000" flood-opacity="0.36"/>
-    </filter>
-    <filter id="signalGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="13" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+      <feDropShadow dx="0" dy="25" stdDeviation="32" flood-color="#241C78" flood-opacity="0.32"/>
     </filter>
   </defs>
 
-  <rect x="70" y="70" width="884" height="884" rx="218" fill="#050605" opacity="0.28" filter="url(#shadow)"/>
+  <rect x="70" y="70" width="884" height="884" rx="218" fill="#241C78" opacity="0.28" filter="url(#shadow)"/>
   <rect x="72" y="64" width="880" height="880" rx="216" fill="url(#surface)"/>
   <rect x="73.5" y="65.5" width="877" height="877" rx="214.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
   <ellipse cx="512" cy="464" rx="370" ry="360" fill="url(#glow)"/>
 
-  <g fill="url(#signal)" filter="url(#signalGlow)">
+  <g fill="url(#signal)">
     <rect x="246" y="424" width="58" height="176" rx="29"/>
     <rect x="334" y="342" width="58" height="340" rx="29"/>
     <rect x="422" y="270" width="58" height="484" rx="29"/>
@@ -35,5 +31,5 @@
     <rect x="598" y="398" width="58" height="228" rx="29"/>
   </g>
 
-  <rect x="715" y="317" width="45" height="390" rx="22.5" fill="#F7F8F2"/>
+  <rect x="715" y="317" width="45" height="390" rx="22.5" fill="#73FFDC"/>
 </svg>

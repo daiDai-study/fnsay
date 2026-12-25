@@ -20,8 +20,9 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
     private var audioFile: AVAudioFile?
     private var audioURL: URL?
     private var tapInstalled = false
-    private var cancelled = false
-    private var localeIdentifier = "zh-CN"
+    private var session = UUID()
+    private var task: URLSessionDataTask?
+    private var localeIdentifier = "auto"
     private var onTranscript: ((String, Bool) -> Void)?
     private var onState: ((RecognitionState) -> Void)?
     private var onError: ((String) -> Void)?
@@ -41,7 +42,7 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
 
     func start(localeIdentifier: String, onTranscript: @escaping (String, Bool) -> Void, onState: @escaping (RecognitionState) -> Void, onError: @escaping (String) -> Void) {
         cancel()
-        cancelled = false
+        let id = session
         self.localeIdentifier = localeIdentifier
         self.onTranscript = onTranscript
         self.onState = onState
@@ -49,7 +50,7 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
         onState(.requestingPermission)
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] allowed in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.session == id else { return }
                 allowed ? self.beginCapture() : onError("请允许麦克风权限")
             }
         }
@@ -57,12 +58,15 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
 
     func stop() {
         finishCapture()
-        guard !cancelled, let audioURL else { return }
+        guard let audioURL else { return }
+        let id = session
         onState?(.finishing)
         transcribe(audioURL) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self, !self.cancelled else { return }
+                guard let self, self.session == id else { return }
                 try? FileManager.default.removeItem(at: audioURL)
+                self.audioURL = nil
+                self.task = nil
                 switch result {
                 case .success(let text):
                     self.onState?(.idle)
@@ -74,7 +78,9 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
     }
 
     func cancel() {
-        cancelled = true
+        session = UUID()
+        task?.cancel()
+        task = nil
         finishCapture()
         if let audioURL { try? FileManager.default.removeItem(at: audioURL) }
         audioURL = nil
@@ -83,7 +89,11 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
     private func beginCapture() {
         let input = audioEngine.inputNode
         let format = input.outputFormat(forBus: 0)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("open-typeless-\(UUID().uuidString).wav")
+        guard format.channelCount > 0, format.sampleRate > 0 else {
+            onError?("没有可用的麦克风，请检查声音输入设备")
+            return
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fnsay-\(UUID().uuidString).wav")
         do {
             audioFile = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
             audioURL = url
@@ -93,7 +103,7 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
             try audioEngine.start()
             onState?(.recording)
         } catch {
-            finishCapture()
+            cancel()
             onError?("无法启动录音：\(error.localizedDescription)")
         }
     }
@@ -108,7 +118,7 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
         guard let url = CompatibleAPI.endpoint(baseURL: baseURL, path: "audio/transcriptions") else {
             completion(.failure(APIError.invalidConfiguration)); return
         }
-        let boundary = "OpenTypeless-\(UUID().uuidString)"
+        let boundary = "FnSay-\(UUID().uuidString)"
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -118,13 +128,14 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
             body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
         }
         field("model", model)
-        field("language", localeIdentifier.hasPrefix("en") ? "en" : "zh")
+        if localeIdentifier == "en-US" { field("language", "en") }
+        if localeIdentifier == "zh-CN" { field("language", "zh") }
         guard let audio = try? Data(contentsOf: audioURL) else { completion(.failure(APIError.audioUnavailable)); return }
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
         body.append(audio)
         body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        task = URLSession.shared.dataTask(with: request) { data, response, error in
             if let error { completion(.failure(error)); return }
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data else {
                 completion(.failure(APIError.requestFailed)); return
@@ -133,7 +144,8 @@ final class OpenAICompatibleSpeechRecognitionService: SpeechRecognitionServicing
                 completion(.failure(APIError.invalidResponse)); return
             }
             completion(.success(text))
-        }.resume()
+        }
+        task?.resume()
     }
 }
 
@@ -146,9 +158,9 @@ final class OpenAICompatibleLLMClient {
         self.baseURL = baseURL; self.apiKey = apiKey; self.model = model
     }
 
-    func rewrite(_ text: String, instruction: String, completion: @escaping (Result<String, Error>) -> Void) {
+    func rewrite(_ text: String, instruction: String, completion: @escaping (Result<String, Error>) -> Void) -> URLSessionDataTask? {
         guard let url = CompatibleAPI.endpoint(baseURL: baseURL, path: "chat/completions"), !model.isEmpty else {
-            completion(.failure(APIError.invalidConfiguration)); return
+            completion(.failure(APIError.invalidConfiguration)); return nil
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -160,17 +172,20 @@ final class OpenAICompatibleLLMClient {
             "messages": [["role": "user", "content": prompt]],
             "temperature": 0,
         ])
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
             if let error { completion(.failure(error)); return }
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data,
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let choices = object["choices"] as? [[String: Any]],
+                  choices.first?["finish_reason"] as? String != "length",
                   let message = choices.first?["message"] as? [String: Any],
                   let content = message["content"] as? String else {
                 completion(.failure(APIError.invalidResponse)); return
             }
             completion(.success(content.trimmingCharacters(in: .whitespacesAndNewlines)))
-        }.resume()
+        }
+        task.resume()
+        return task
     }
 }
 

@@ -1,6 +1,46 @@
 import Foundation
 
 enum TextTransforms {
+    private static func hasHan(_ s: String) -> Bool { s.range(of: #"\p{Han}"#, options: .regularExpression) != nil }
+    private static func hasLatin(_ s: String) -> Bool { s.range(of: #"\p{Latin}"#, options: .regularExpression) != nil }
+
+    static func isEnglish(_ text: String) -> Bool { hasLatin(text) && !hasHan(text) }
+
+    static func needsTranslation(_ text: String, mode: OutputMode) -> Bool {
+        switch mode {
+        case .toEnglish: return hasHan(text)
+        case .toChinese: return hasLatin(text)
+        default: return false
+        }
+    }
+
+    static func validTranslation(source: String, result: String, mode: OutputMode) -> Bool {
+        guard result != source else { return false }
+        switch mode {
+        case .toEnglish: return isEnglish(result)
+        case .toChinese: return hasHan(result)
+        default: return false
+        }
+    }
+
+    // Catch unintended English ↔ Chinese translation before automatic paste.
+    // A mixed transcript should keep both scripts. Digits alone are ambiguous.
+    static func changedLanguage(source: String, result: String) -> Bool {
+        let han = hasHan(source), latin = hasLatin(source)
+        if han && latin { return !hasHan(result) || !hasLatin(result) }
+        guard han || latin else { return false }
+        return latin ? hasHan(result) : (!hasHan(result) && hasLatin(result))
+    }
+
+    // Remove only standalone fillers with punctuation, never phrases like “那个就是”.
+    static func lightCleanup(_ text: String) -> String {
+        let value = text.replacingOccurrences(
+            of: #"(?m)(^|[，。！？、；,!?;]\h*)(?:[嗯呃]+[，、,]\h*)+"#,
+            with: "$1", options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? text : value
+    }
+
     static func apply(_ text: String, mode: AppModel.Mode) -> String {
         let cleaned = clean(text)
         guard !cleaned.isEmpty else { return "" }

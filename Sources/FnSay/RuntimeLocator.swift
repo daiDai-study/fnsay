@@ -1,15 +1,21 @@
 import Foundation
 
 enum RuntimeLocator {
+    static func override(_ name: String, in environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        for prefix in ["FNSAY_", "OPEN_TYPELESS_"] {
+            if let value = environment[prefix + name], !value.isEmpty { return value }
+        }
+        return nil
+    }
+
     static func python(environmentName: String) -> URL? {
-        let environment = ProcessInfo.processInfo.environment
         let overrideKey: String?
         switch environmentName {
-        case ".venv-qwen-mlx": overrideKey = "OPEN_TYPELESS_QWEN_MLX_PYTHON"
-        case ".venv-spark": overrideKey = "OPEN_TYPELESS_SPARK_PYTHON"
+        case ".venv-qwen-mlx": overrideKey = "QWEN_MLX_PYTHON"
+        case ".venv-spark": overrideKey = "SPARK_PYTHON"
         default: overrideKey = nil
         }
-        if let overrideKey, let explicit = environment[overrideKey], !explicit.isEmpty {
+        if let overrideKey, let explicit = Self.override(overrideKey) {
             return URL(fileURLWithPath: explicit)
         }
         if let resources = Bundle.main.resourceURL {

@@ -1,24 +1,28 @@
-# Open Typeless
+# FnSay
 
-面向中文用户的开源、免费语音输入工具。Open Typeless 运行在 macOS 上，通过全局 `Fn` 快捷键完成录音、语音识别和文本插入；模型可以留在本机，也可以接入 OpenAI 兼容 API。
+**轻按一下，开口成文。** · Press Fn. Speak Freely.
 
-项目借鉴了 Typeless 的使用方式，但重点放在可替换的本地模型和中文输入体验上。当前版本先覆盖普通话与 English，粤语及其他方言仍在接入中。
+FnSay 是一款开源的 macOS 中英文语音输入工具。把光标放进输入框，按一下 `Fn` 开始说话，再按一下，文字就会出现在光标处。默认在 Mac 上完成识别和整理，录音和文字无需上传。
+
+![FnSay 主窗口：自动识别中英文口述，使用本地模型整理文字](docs/fnsay.webp)
+
+新安装默认用 **Cohere Transcribe 2 完整版 8-bit** 自动识别中英文，再用 **Spokenly Cleanup 1 0.6B** 在本机以 4-bit 整理，不翻译。已有配置保留，可在「口述设置 → 服务 → 使用推荐组合」选择后保存。也可手动选择外部 OpenAI 兼容 API。
 
 > 当前版本面向 Apple Silicon Mac，最低要求 macOS 13。项目仍处于早期阶段，模型首次下载和首次推理可能需要较长时间。
 
 ## 功能
 
 - 按一下 `Fn` 开始录音，再按一下 `Fn` 结束录音。
-- 悬浮条提供动态录音状态、取消和确认操作；确认后显示“思考中”。
-- 使用本地 MLX 运行 Qwen3-ASR，完成普通话或 English 语音识别。
-- 可选使用本地 Spark-X2.5-1.7B 清理口头禅、重复表达和停顿。
-- 将最终文本自动插入录音开始时的光标位置，适用于 CodeX、飞书及其他可编辑文本的 macOS 应用。
-- 分为 ASR 和文本整理两个阶段；文本整理默认关闭，关闭后识别结果会直接插入，延迟更低。
+- 悬浮条显示录音时长、转写、整理或翻译阶段；可取消或直接使用原文。
+- 本地 MLX 运行 Cohere Transcribe 2（完整版 / Nano）、NVIDIA Nemotron 3.5、Phonon-2、Qwen3-ASR、SenseVoice Small 或 Whisper，主窗口可以直接选择模型。
+- 默认用 Spokenly 整理，也可选轻量规则、本地 Spark-X2.5-1.7B（4-bit 加速或原精度）或外部服务。
+- 将最终文本自动插入录音开始时的光标位置，适用于 Codex、飞书及其他可编辑文本的 macOS 应用。
+- 在应用内开始口述时，文字留在窗口中供编辑、复制；结果卡展示各阶段耗时。
 - 本地模型按需下载，支持 Hugging Face、ModelScope 和自动选择下载源。
 - 下载界面显示进度和速度，并支持暂停、继续、取消及移除模型。
 - 首次启动提供初始化向导：选择并下载 ASR 模型，按需下载文本整理模型，然后用一句话完成测试。
 - ASR 和文本整理均可选择本地模型或 OpenAI 兼容 API。
-- Prompt 可在设置中编辑，用户可以决定如何处理重复、语气词和口语表达。
+- Spark 和外部服务支持自定义整理提示词。
 
 ## 工作流程
 
@@ -28,12 +32,11 @@ Fn 开始录音
 Fn 结束录音 ----> 取消
       |
       v
-  本地 Qwen3-ASR / 外部 ASR API
+  本地 MLX 识别模型 / 外部 ASR API
       |
-      +---- 文本整理关闭 ----> 直接插入当前光标
-      |
-      v
-  本地 Spark / 外部 LLM API
+      +---- 原文 ----> 直接输出转写，不调用 LLM
+      +---- 整理 ----> 本地 Spokenly / 轻量规则 / 本地 Spark / 外部 LLM
+      +---- 翻译 ----> 本地 Spark / 外部 LLM
       |
       v
   插入录音开始时的光标位置
@@ -41,29 +44,22 @@ Fn 结束录音 ----> 取消
 
 ## 安装
 
-### 下载 DMG
-
-从 GitHub Releases 下载 `Open-Typeless.dmg`，打开后将 `Open Typeless.app` 拖入 `Applications`，然后启动应用。
-
-当前 DMG 使用 Apple Silicon 和本地 ad-hoc 签名，适合内部测试和小范围分发。公开发布时建议使用 Apple Developer ID 签名并进行 notarization，否则 macOS 可能显示“无法验证开发者”。安装包包含 Python、MLX Audio、Spark runtime 和 ModelScope 依赖，但不包含模型权重。
-
 ### 从源码构建
 
-需要安装 Xcode Command Line Tools、Swift 5.9+ 和 Python 3.12。构建 macOS 应用：
+需要 Xcode Command Line Tools、Swift 5.9+、Python 3.12 和 [uv](https://docs.astral.sh/uv/)。在仓库根目录先按下方的[开发环境运行时](#开发环境运行时)准备 Python 依赖，再构建 macOS 应用：
 
 ```bash
-chmod +x scripts/build-app.sh
 ./scripts/build-app.sh
-open "build/Open Typeless.app"
+open build/FnSay.app
 ```
 
-生成可分发的 DMG：
+### 本地打包
 
 ```bash
 ./scripts/package-release.sh
 ```
 
-产物位于 `build/Open-Typeless.dmg`。
+生成的 `build/FnSay.dmg` 包含 Python 运行时和依赖，不含模型权重。打开后将 `FnSay.app` 拖入「应用程序」。脚本使用本地 ad-hoc 签名，未经过 Apple 公证，其他 Mac 可能提示“无法验证开发者”。
 
 ### 开发环境运行时
 
@@ -71,7 +67,7 @@ open "build/Open Typeless.app"
 
 ```bash
 uv venv .venv-qwen-mlx --python 3.12
-uv pip install --python .venv-qwen-mlx/bin/python mlx mlx-audio
+uv pip install --python .venv-qwen-mlx/bin/python mlx==0.33.0 mlx-audio==0.6.13 sentencepiece==0.2.3
 uv pip install --python .venv-qwen-mlx/bin/python modelscope
 
 uv venv .venv-spark --python 3.12
@@ -79,69 +75,98 @@ uv pip install --python .venv-spark/bin/python mlx mlx-lm
 uv pip install --python .venv-spark/bin/python -e runtime/Spark-MLX-LLM
 ```
 
-开发构建默认使用仓库根目录下的 `.venv-qwen-mlx/bin/python` 和 `.venv-spark/bin/python`。如需指定解释器，可设置：
+开发构建默认使用仓库根目录下的 `.venv-qwen-mlx/bin/python` 和 `.venv-spark/bin/python`。若 `.app` 已内置旧版运行时，升级依赖后需运行 `BUNDLE_RUNTIMES=1 ./scripts/build-app.sh release` 更新内置副本，否则 Cohere 2 和 Phonon-2 无法加载。如需指定解释器，可设置：
 
 ```bash
-export OPEN_TYPELESS_QWEN_MLX_PYTHON=/path/to/python
-export OPEN_TYPELESS_SPARK_PYTHON=/path/to/python
+export FNSAY_QWEN_MLX_PYTHON=/path/to/python
+export FNSAY_SPARK_PYTHON=/path/to/python
 ```
 
 ## 首次启动
 
-首次启动会打开初始化向导：
+从旧版升级时，请先退出旧应用以免抢占 `Fn`。FnSay 使用独立的应用标识，首次启动会导入已有的语言、模型及服务偏好，不会覆盖 FnSay 中已保存的设置。macOS 可能重新请求麦克风和辅助功能权限。
 
-1. 选择一个 Qwen3-ASR 本地模型。
+全新安装会打开初始化向导：
+
+1. 按场景选择一个本地语音模型。已有用户保留原配置。
 2. 下载所选 ASR 模型。ASR 是口述功能的必需组件。
-3. 按需开启“口述整理”，开启后再选择并下载 Spark 模型；关闭则跳过这一步。
+3. 选择口述语言和输出方式。默认整理需下载 Spokenly（约 645 MB）；原文和轻量整理无需额外模型；使用本地翻译时需要下载 Spark。
 4. 模型准备完成后按 `Fn` 说一句话，再按 `Fn` 结束，检查完整流程。
 
 应用会在后台预热常驻推理服务，减少第一次真实口述的模型加载和 Metal kernel 编译开销。之后按 `Fn` 前会检查当前启用的模型是否已经下载；如果缺少模型，会立即提示前往设置下载，不会录音后再空转。
 
+使用本地 Cohere 时，空闲至少 10 秒后开始录音，应用会尝试在说话期间预读模型；取消或停止录音就停止预读。遇到短句转写慢，点击「本次口述」右侧的转写时间 ⓘ，可查看录音长度、停录收尾、等待与通信、读取与重采样、模型识别耗时及首轮预读进度和用时。预读与录音同时进行，不计入停录后的转写耗时。详见[本机延迟测试](docs/local-performance.md)。
+
 ## 模型
 
-本地模型缓存目录为 `~/.cache/open-typeless/models`。权重不会随应用安装包自动下载，必须在首次启动向导或设置页面手动点击下载。
+主窗口点击「新模型」浏览，点击「Cohere 2 · 完整版」或其他模型卡片才会切换。完整版与 Nano 分开下载，可分别移除。「识别模型」菜单可选全部配置。只有英文专用模型会将口述语言固定为 English，切回双语模型时恢复原偏好。模型切换不改变输出方式。
+
+| 识别模型 | 支持口述 | 适合 |
+| --- | --- | --- |
+| [Cohere Transcribe 2 完整版](https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit) · 8-bit | 中文、英文 | 约 2.57 GB，精度优先；支持自动识别和手动指定语言 |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit) · 8-bit | 中文、英文 | 约 568 MB，日常单语口述；短句建议手动选语言 |
+| [Nemotron 3.5 ASR 0.6B](https://huggingface.co/mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit) · 8-bit | 中文、英文 | 约 756 MB，低延迟双语备选，应用在结束录音后转写 |
+| [Phonon-2](https://huggingface.co/mlx-community/Phonon-2) | 仅英文 | 约 350 MB，基于 Parakeet TDT v3 的英文专用模型 |
+| 极速 · SenseVoice Small | 中文、英文 | 短句、聊天；英文术语可能误识别 |
+| Qwen3-ASR 0.6B 4-bit / 8-bit | 中文、英文 | 日常口述和中英混说，4-bit 对应「均衡」 |
+| Qwen3-ASR 1.7B 4-bit / 8-bit | 中文、英文 | 专业词汇，8-bit 对应「精细」 |
+| [Whisper Base](https://huggingface.co/mlx-community/whisper-base-asr-fp16) | 中文、英文 | 轻量备选；中文同音字、混说专名可能出错 |
+| [Whisper Base.en](https://huggingface.co/mlx-community/whisper-base.en-asr-fp16) | 仅英文 | 英文口述，切回双语模型时恢复原语言偏好 |
+
+详见[本机复测和模型选型](docs/local-performance.md)。
+
+全新安装的模型缓存位于 `~/.cache/fnsay/models`。若新目录不存在，会原地复用已有的 `~/.cache/open-typeless/models`，无需重新下载。可通过 `FNSAY_MODEL_CACHE` 指定其他目录；应用也兼容旧版 `OPEN_TYPELESS_` 前缀的缓存和 Python 路径设置。首次使用新模型需在启动向导或设置页面手动下载。
 
 | 用途 | Hugging Face | ModelScope |
 | --- | --- | --- |
+| Cohere Transcribe 2 完整版 | `mlx-community/cohere-transcribe-2.0-8bit` | `mlx-community/cohere-transcribe-2.0-8bit` |
+| Cohere Transcribe 2 Nano | `mlx-community/cohere-transcribe-2.0-nano-8bit` | `mlx-community/cohere-transcribe-2.0-nano-8bit` |
+| Nemotron 3.5 ASR | `mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit` | `mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit` |
+| Phonon-2 | `mlx-community/Phonon-2` | `mlx-community/Phonon-2` |
+| SenseVoice Small | `mlx-community/SenseVoiceSmall` | `mlx-community/SenseVoiceSmall` |
+| Whisper Base | `mlx-community/whisper-base-asr-fp16` | `mlx-community/whisper-base-asr-fp16` |
+| Whisper Base.en | `mlx-community/whisper-base.en-asr-fp16` | `mlx-community/whisper-base.en-asr-fp16` |
 | Qwen3-ASR-1.7B · 4-bit | `mlx-community/Qwen3-ASR-1.7B-4bit` | `mlx-community/Qwen3-ASR-1.7B-4bit` |
 | Qwen3-ASR-1.7B · 8-bit | `mlx-community/Qwen3-ASR-1.7B-8bit` | `mlx-community/Qwen3-ASR-1.7B-8bit` |
 | Qwen3-ASR-0.6B · 4-bit | `mlx-community/Qwen3-ASR-0.6B-4bit` | `mlx-community/Qwen3-ASR-0.6B-4bit` |
 | Qwen3-ASR-0.6B · 8-bit | `mlx-community/Qwen3-ASR-0.6B-8bit` | `mlx-community/Qwen3-ASR-0.6B-8bit` |
+| Spokenly Cleanup 1 0.6B | `cserb/Spokenly-Cleanup-1-MLX-8bit` | 不适用 |
 | Spark-X2.5-1.7B | `XHToken/Spark-X2.5-1.7B` | `XHToken/Spark-X2.5-1.7B` |
 
 ### 下载源选择
 
 - **自动选择**：应用并行探测当前模型在 Hugging Face 和 ModelScope 的实际 HTTPS 仓库地址，各测试 3 次并取中位响应延迟，选择更快的可用源。
-- **手动选择**：也可以固定使用 Hugging Face 或 ModelScope。
+- **手动选择**：也可以固定使用 Hugging Face 或 ModelScope。Spokenly 仅从 Hugging Face 获取固定版本的 MLX 8-bit 权重，校验后在进程启动时量化为 4-bit，不改写原文件。
 - **下载控制**：下载页面显示百分比、已下载大小、速度和状态，并支持暂停、继续、取消。
 - **移除模型**：已下载模型可以在同一页面移除，释放本地缓存空间。
 
-ModelScope 下载需要运行时包含 `modelscope` 依赖。发布包已经包含该依赖；从源码运行时请按上面的命令安装。
+ModelScope 下载需要运行时包含 `modelscope` 依赖，请按上面的命令安装。
 
 ## 使用与权限
 
-1. 启动 Open Typeless，确认菜单栏图标正在运行。
+1. 启动 FnSay，确认菜单栏图标正在运行。
 2. 将光标放到目标应用的输入框中。
 3. 按 `Fn` 开始说话，再按 `Fn` 结束。
-4. 等待识别和可选的文本整理完成，结果会自动插入原光标位置。
+4. 等待识别和可选的整理或翻译完成，结果会自动插入原光标位置。
 
-首次使用需要允许麦克风和语音识别权限。第一次向其他应用插入文字时，macOS 还会要求在“系统设置 > 隐私与安全性 > 辅助功能”中允许 Open Typeless。
+首次使用需要允许麦克风权限。全局快捷键和自动粘贴需要在“系统设置 > 隐私与安全性 > 辅助功能”中允许 FnSay。
 
-macOS 没有公开的全局 Fn 快捷键优先级机制。同一时间只能由一个应用接收单独 `Fn`；如果飞书、Typeless 或其他工具已经注册该按键，需要关闭冲突设置。
+如果飞书或其他工具也注册了单独的 `Fn` 快捷键，请先关闭冲突的快捷键设置。
 
-语言选择当前只有：
+「口述语言」只控制语音识别。选「自动识别」让 ASR 判断语言，中英混说推荐 Qwen；如果短句识别不稳，手动选择「中文」或「English」。外部 ASR 的自动识别能力取决于服务商。主窗口的选择自动保存，不改变上一条结果。
 
-- **普通话**：向 Qwen 传递 `Chinese`。
-- **English**：向 Qwen 传递 `English`。
+- **原文**：直接返回转写，不调用语言模型。
+- **整理**：Spokenly 去口头禅、处理改口并补标点，保留原文语言。例如 “Hello, what is your name?” 整理后仍应是英文。轻量规则无需 LLM，自定义提示词需选 Spark 或外部服务。
+- **译成中文 / 译成英文**：只在明确选择后翻译，默认使用本地 Spark。翻译失败时保留原文并提示，不自动粘贴。
 
-粤语和其他方言暂未接入，界面中的语言选择会直接影响 ASR 请求参数。
+「极速 / 均衡 / 精细」是三个语音模型快捷选项，不改变输出方式。若结果与转写不同，可展开「查看原始转写」对照。
 
 ## 设置
 
 设置页面将处理拆成两个阶段：
 
-- **ASR**：选择本地 Qwen3-ASR（MLX 4-bit / 8-bit）或外部 OpenAI 兼容 ASR 接口。
-- **文本整理**：选择本地 Spark 或外部 OpenAI 兼容 LLM，也可以关闭该阶段。
+- **语音识别**：选择上表中的本地语音模型或外部 OpenAI 兼容 ASR 接口。
+- **文字输出**：选择原文、整理或翻译。整理和翻译分别记住服务选择；共用 Spark 精度和外部 LLM 连接配置。自定义整理提示词不用于翻译。
 
 外部接口使用以下标准端点：
 
@@ -166,7 +191,7 @@ python3 -m http.server 4173
 
 ```text
 Sources/                 SwiftUI macOS 应用
-runtime/                 Qwen/Spark 常驻推理服务与模型下载脚本
+runtime/                 ASR、Spokenly、Spark 常驻推理服务与模型下载脚本
 runtime/Spark-MLX-LLM/   Spark 的 MLX 运行时
 scripts/                 构建、打包和图标脚本
 benchmarks/              ASR 性能测试与实验代码
@@ -178,7 +203,7 @@ app.js / styles.css      网页原型逻辑与样式
 ## 开发方向
 
 - 继续优化首次启动和首次推理耗时。
-- 增加粤语及更多中文方言的本地 ASR 方案。
+- 增加真实用户语音的中文、英文及中英混说评测。
 - 完善模型下载断点续传、校验和错误恢复。
 - 扩展外部模型适配和配置导入导出。
 - 完善签名、notarization 和面向公众的发布流程。
@@ -196,4 +221,4 @@ app.js / styles.css      网页原型逻辑与样式
 
 ## 许可证
 
-Open Typeless 主项目代码采用 [MIT License](LICENSE)。仓库内的第三方组件和模型适用各自的许可证及使用条款，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+FnSay 基于 [daistudy19/open-typeless](https://github.com/daistudy19/open-typeless) 开发，保留原作者版权声明，主项目采用 [MIT License](LICENSE)。第三方组件和模型适用各自的许可证及使用条款，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
