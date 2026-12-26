@@ -88,6 +88,8 @@ say -v Samantha -o benchmarks/audio/english48.wav --file-format=WAVE --data-form
 .venv-qwen-mlx/bin/python benchmarks/local_latency.py /path/to/phonon2 --engine phonon2 --rounds 5 --english benchmarks/audio/english48.wav
 ```
 
+`FNSAY_CHECK_WORKERS=1 FNSAY_CHECK_DEFAULTS=1 sh scripts/check.sh` 只验证打包后的默认组合（Cohere 完整版和 Spokenly）。可通过 `FNSAY_CHECK_APP` 指定已挂载的 `FnSay.app` 路径。
+
 `FNSAY_CHECK_WORKERS=1 FNSAY_CHECK_NEW_ASR=1 FNSAY_CHECK_WHISPER=1 sh scripts/check.sh` 验证打包后的新旧模型、手动与自动语言选择以及 Spark 整理和翻译。需要提前下载对应权重。
 
 ### Cohere 完整版与 Nano：48 kHz 对照

@@ -382,9 +382,11 @@ struct Checks {
             attempts.append(text)
             return result
         }, copy: { copies.append($0); return true })
+        // The CLI probe also uses NSRunningApplication.current as the simulated
+        // editor. Before AppKit initializes, that process can look terminated.
+        _ = NSApplication.shared
         let snapshots = ProcessInfo.processInfo.environment["FNSAY_SNAPSHOTS"] != nil
         if snapshots {
-            _ = NSApplication.shared
             let setup = AppModel(defaults: preferences, speech: speech, readPermissions: { permissions }, injector: injector)
             try snapshot(ContentView(), model: setup, name: "permission-setup")
         }
@@ -450,11 +452,12 @@ struct Checks {
         precondition(python?.path.contains("/Runtimes/") == true, "Expected bundled runtime")
         let englishURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["FNSAY_ENGLISH_AUDIO"]!)
         var english = ""
-        var backends: [LocalASRBackend] = [.mlx06B4bit, .senseVoice]
-        if ProcessInfo.processInfo.environment["FNSAY_CHECK_WHISPER"] == "1" {
+        let defaultsOnly = ProcessInfo.processInfo.environment["FNSAY_CHECK_DEFAULTS"] == "1"
+        var backends: [LocalASRBackend] = defaultsOnly ? [.cohereFull] : [.mlx06B4bit, .senseVoice]
+        if !defaultsOnly && ProcessInfo.processInfo.environment["FNSAY_CHECK_WHISPER"] == "1" {
             backends += [.whisperBase, .whisperEnglish]
         }
-        if ProcessInfo.processInfo.environment["FNSAY_CHECK_NEW_ASR"] == "1" {
+        if !defaultsOnly && ProcessInfo.processInfo.environment["FNSAY_CHECK_NEW_ASR"] == "1" {
             backends += [.cohereFull, .cohereNano, .nemotron35, .phonon2]
         }
         for backend in backends {
@@ -504,10 +507,12 @@ struct Checks {
                 }
                 precondition(sample.text.lowercased().contains("your name") && sample.text.count < 40, "\(backend.name): \(sample.text)")
                 print("Passed \(language ?? "auto") \(backend.name): \(sample.text)")
-                if backend == .senseVoice { english = sample.text }
+                if defaultsOnly || backend == .senseVoice { english = sample.text }
             }
         }
-        for variant in [.spokenly] + SparkPrecision.allCases.map(LocalTextModel.spark) {
+        var textModels: [LocalTextModel] = [.spokenly]
+        if !defaultsOnly { textModels += SparkPrecision.allCases.map(LocalTextModel.spark) }
+        for variant in textModels {
             let client = LocalTextModelClient(variant: variant)
             for (locale, source) in [("en-US", english), ("zh-CN", "嗯，我觉得可以先做一个简单的版本。")] {
                 let instruction = variant == .spokenly ? "" : PromptDefaults.instruction(PromptDefaults.legacyChinese, locale: locale)
