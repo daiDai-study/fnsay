@@ -8,7 +8,7 @@ FnSay 是一款开源的 macOS 中英文语音输入工具。把光标放进输�
 
 新安装默认用 **Cohere Transcribe 2 完整版 8-bit** 自动识别中英文，再用 **Spokenly Cleanup 1 0.6B** 在本机以 4-bit 整理，不翻译。已有配置保留，可在「口述设置 → 服务 → 使用推荐组合」选择后保存。也可手动选择外部 OpenAI 兼容 API。
 
-> 当前版本面向 Apple Silicon Mac，最低要求 macOS 13。项目仍处于早期阶段，模型首次下载和首次推理可能需要较长时间。
+**[下载 FnSay.dmg](https://github.com/daiDai-study/fnsay/releases/latest/download/FnSay.dmg)** · Apple Silicon Mac（M 系列），macOS 15.0 或更高版本。首次使用需另行下载所选模型。
 
 ## 功能
 
@@ -44,6 +44,12 @@ Fn 结束录音 ----> 取消
 
 ## 安装
 
+### 直接安装（推荐）
+
+1. 从 [GitHub Releases](https://github.com/daiDai-study/fnsay/releases/latest) 下载 `FnSay.dmg`，打开后将 `FnSay.app` 拖入「应用程序」。
+2. 启动 FnSay，按提示授权麦克风和辅助功能。安装包使用本地 ad-hoc 签名，未经 Apple 公证。若 macOS 提示无法验证开发者，请先核对发布页中的 SHA-256，确认来源可信后在「系统设置 → 隐私与安全性」中选择「仍要打开」。
+3. 在初始化向导中下载模型。默认组合约需下载 3.2 GB，无需另装 Python 或开发工具。
+
 ### 从源码构建
 
 需要 Xcode Command Line Tools、Swift 5.9+、Python 3.12 和 [uv](https://docs.astral.sh/uv/)。在仓库根目录先按下方的[开发环境运行时](#开发环境运行时)准备 Python 依赖，再构建 macOS 应用：
@@ -55,11 +61,14 @@ open build/FnSay.app
 
 ### 本地打包
 
+打包脚本使用 uv 管理的独立 Python 和 `scripts/requirements/` 中指定的依赖，不会复制开发环境或模型缓存。
+
 ```bash
+uv python install 3.12.13
 ./scripts/package-release.sh
 ```
 
-生成的 `build/FnSay.dmg` 包含 Python 运行时和依赖，不含模型权重。打开后将 `FnSay.app` 拖入「应用程序」。脚本使用本地 ad-hoc 签名，未经过 Apple 公证，其他 Mac 可能提示“无法验证开发者”。
+脚本在独立目录构建，校验应用签名和磁盘映像后输出 `build/FnSay.dmg` 及 SHA-256，不覆盖 `build/FnSay.app`。
 
 ### 开发环境运行时
 
@@ -71,11 +80,11 @@ uv pip install --python .venv-qwen-mlx/bin/python mlx==0.33.0 mlx-audio==0.6.13 
 uv pip install --python .venv-qwen-mlx/bin/python modelscope
 
 uv venv .venv-spark --python 3.12
-uv pip install --python .venv-spark/bin/python mlx mlx-lm
+uv pip install --python .venv-spark/bin/python mlx mlx-lm modelscope
 uv pip install --python .venv-spark/bin/python -e runtime/Spark-MLX-LLM
 ```
 
-开发构建默认使用仓库根目录下的 `.venv-qwen-mlx/bin/python` 和 `.venv-spark/bin/python`。若 `.app` 已内置旧版运行时，升级依赖后需运行 `BUNDLE_RUNTIMES=1 ./scripts/build-app.sh release` 更新内置副本，否则 Cohere 2 和 Phonon-2 无法加载。如需指定解释器，可设置：
+开发构建默认使用仓库根目录下的 `.venv-qwen-mlx/bin/python` 和 `.venv-spark/bin/python`。若 `.app` 已内置运行时，会优先使用内置版本。更新 `scripts/requirements/` 后可运行 `BUNDLE_RUNTIMES=1 ./scripts/build-app.sh release` 重新打包内置副本。如需指定解释器，可设置：
 
 ```bash
 export FNSAY_QWEN_MLX_PYTHON=/path/to/python

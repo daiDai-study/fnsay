@@ -41,7 +41,19 @@ enum RuntimeLocator {
         let runtimes = resources.appendingPathComponent("Runtimes")
         let pythonPath = python.standardizedFileURL.path
         guard pythonPath.hasPrefix(runtimes.standardizedFileURL.path + "/") else { return environment }
-        environment["PYTHONHOME"] = runtimes.appendingPathComponent("Python").path
+        let home = runtimes.appendingPathComponent("Python")
+        environment["PYTHONHOME"] = home.path
+        environment["PYTHONNOUSERSITE"] = "1"
+        let packages = python.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("packages")
+        if FileManager.default.fileExists(atPath: packages.path) {
+            // Each worker has its own MLX build; shared modules live under PYTHONHOME.
+            environment["PYTHONPATH"] = packages.path
+            if environment["SSL_CERT_FILE"] == nil {
+                environment["SSL_CERT_FILE"] = home
+                    .appendingPathComponent("lib/python3.12/site-packages/certifi/cacert.pem").path
+            }
+        }
         return environment
     }
 }

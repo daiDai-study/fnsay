@@ -15,7 +15,7 @@ swiftc -sdk "$SDKROOT" -target arm64-apple-macosx13.0 -swift-version 5 -parse-as
 if [ "${FNSAY_CHECK_WORKERS:-0}" = 1 ]; then
     # Exercise Bundle.main resource discovery and the bundled Python, without
     # replacing or re-signing the actual app, registering Fn, or recording.
-    bundle="$PWD/build/FnSay.app/Contents"
+    bundle="${FNSAY_CHECK_APP:-$PWD/build/FnSay.app}/Contents"
     test -d "$bundle/Resources/Runtimes" || { echo "Run BUNDLE_RUNTIMES=1 ./scripts/build-app.sh release first"; exit 1; }
     probe_dir=$(mktemp -d .build/checks/probe.XXXXXX)
     contents="$probe_dir/Probe.app/Contents"
