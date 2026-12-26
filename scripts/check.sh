@@ -11,7 +11,7 @@ for source in Sources/FnSay/*.swift; do
     esac
     set -- "$@" "$source"
 done
-swiftc -sdk "$SDKROOT" -target arm64-apple-macosx13.0 -swift-version 5 -parse-as-library "$@" Tests/Checks.swift -o .build/checks/check
+swiftc -sdk "$SDKROOT" -target arm64-apple-macosx13.0 -swift-version 5 -parse-as-library "$@" Tests/Checks.swift Tests/StorageChecks.swift -o .build/checks/check
 if [ "${FNSAY_CHECK_WORKERS:-0}" = 1 ]; then
     # Exercise Bundle.main resource discovery and the bundled Python, without
     # replacing or re-signing the actual app, registering Fn, or recording.

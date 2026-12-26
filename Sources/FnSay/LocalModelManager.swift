@@ -126,10 +126,16 @@ final class LocalModelManager: ObservableObject {
     @Published private(set) var pausedModels: Set<LocalModelDescriptor> = []
     @Published private(set) var activeDownloadSources: [LocalModelDescriptor: ModelDownloadSource] = [:]
     @Published private(set) var sourceSelectionDetails: [LocalModelDescriptor: String] = [:]
+    @Published private(set) var storage: ModelStorage.Snapshot?
+    @Published private(set) var scanningStorage = false
+    @Published private(set) var managingStorage = false
+    @Published private(set) var storageError: String?
+    private var scanID = UUID()
     @Published var downloadSource: ModelDownloadSource {
         didSet { UserDefaults.standard.set(downloadSource.rawValue, forKey: SettingsKeys.modelDownloadSource) }
     }
     private var processes: [LocalModelDescriptor: Process] = [:]
+    var downloadingModels: Set<LocalModelDescriptor> { Set(processes.keys) }
     private var outputBuffers: [LocalModelDescriptor: Data] = [:]
     private var cancelledModels: Set<LocalModelDescriptor> = []
     var onAvailabilityChange: (() -> Void)?
@@ -156,7 +162,7 @@ final class LocalModelManager: ObservableObject {
     }
 
     func download(_ model: LocalModelDescriptor, source: ModelDownloadSource) {
-        guard processes[model] == nil else { return }
+        guard !managingStorage, processes[model] == nil else { return }
         guard let python = RuntimeLocator.python(environmentName: model.environmentName),
               let script = Bundle.main.url(forResource: "download_model", withExtension: "py") else {
             states[model] = .failed("找不到模型下载运行环境")
@@ -168,7 +174,12 @@ final class LocalModelManager: ObservableObject {
         let error = Pipe()
         process.executableURL = python
         let destination = Self.modelRoot(for: model)
-        try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        do {
+            try ModelStorage.prepareDownload(at: destination)
+        } catch {
+            states[model] = .failed(error.localizedDescription)
+            return
+        }
         process.arguments = [script.path, model.modelID, model.modelScopeID, source.rawValue, destination.path, model.rawValue]
         process.standardOutput = output
         process.standardError = error
@@ -283,26 +294,44 @@ final class LocalModelManager: ObservableObject {
         }
     }
 
-    func remove(_ model: LocalModelDescriptor) {
-        guard processes[model] == nil else {
-            states[model] = .failed("模型正在下载，请稍后再移除")
-            return
+    private nonisolated static var locations: ModelStorage {
+        ModelStorage(appRoot: modelCacheRoot(), hubRoot: huggingFaceCacheRoot())
+    }
+
+    func refreshStorage() async {
+        guard !managingStorage else { return }
+        let id = UUID()
+        scanID = id
+        scanningStorage = true
+        let downloading = downloadingModels
+        let result = await Task.detached(priority: .utility) {
+            Result { try Self.locations.scan(downloading: downloading) }
+        }.value
+        guard scanID == id else { return }
+        scanningStorage = false
+        do {
+            storage = try result.get()
+            storageError = nil
+        } catch {
+            storage = nil
+            storageError = "无法统计存储：\(error.localizedDescription)"
         }
-        let newCache = Self.modelRoot(for: model)
-        let legacyCache = Self.huggingFaceCacheRoot()
-            .appendingPathComponent("models--\(model.modelID.replacingOccurrences(of: "/", with: "--"))", isDirectory: true)
-        for path in [newCache, legacyCache] where FileManager.default.fileExists(atPath: path.path) {
-            do {
-                try FileManager.default.removeItem(at: path)
-            } catch {
-                states[model] = .failed("移除失败：\(error.localizedDescription)")
-                return
-            }
-        }
-        states[model] = .notDownloaded
+    }
+
+    func perform(_ request: ModelStorage.Request, inUse: Set<LocalModelDescriptor>) async {
+        guard !managingStorage, !scanningStorage else { return }
+        managingStorage = true
+        let downloading = downloadingModels
+        let result = await Task.detached(priority: .userInitiated) {
+            Result { try Self.locations.apply(request, inUse: inUse, downloading: downloading) }
+        }.value
+        managingStorage = false
+        refresh()
         onAvailabilityChange?()
-        downloadBytes[model] = nil
-        downloadSpeed[model] = nil
+        await refreshStorage()
+        if case .failure(let error) = result {
+            storageError = "未能完成清理：\(error.localizedDescription)"
+        }
     }
 
     nonisolated static func isDownloaded(_ model: LocalModelDescriptor) -> Bool {
@@ -319,8 +348,7 @@ final class LocalModelManager: ObservableObject {
         // Spokenly requires the pinned, verified MLX conversion from our downloader.
         guard model != .spokenly else { return nil }
         // Keep recognizing older Hugging Face cache entries created by previous builds.
-        let folder = model.modelID.replacingOccurrences(of: "/", with: "--")
-        let modelRoot = huggingFaceCacheRoot().appendingPathComponent("models--\(folder)/snapshots")
+        let modelRoot = locations.directory(model, shared: true).appendingPathComponent("snapshots")
         guard let snapshots = try? FileManager.default.contentsOfDirectory(
             at: modelRoot,
             includingPropertiesForKeys: nil,
@@ -337,7 +365,7 @@ final class LocalModelManager: ObservableObject {
     }
 
     nonisolated static func modelRoot(for model: LocalModelDescriptor) -> URL {
-        modelCacheRoot().appendingPathComponent(model.rawValue, isDirectory: true)
+        locations.directory(model)
     }
 
     nonisolated static func modelCacheRoot(

@@ -10,7 +10,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var modelManager: LocalModelManager
     @State private var draft = ServiceSettings()
-    @State private var removal: LocalModelDescriptor?
+    @State private var removal: ModelStorage.Request?
     @State private var saved = false
     @State private var page: SettingsPage
     @FocusState private var focusedField: String?
@@ -18,6 +18,8 @@ struct SettingsView: View {
     private let textBackground = VoiceStyle.lilac.opacity(0.46)
     private let accent = VoiceStyle.accent
     private let detail = VoiceStyle.detail
+    private var inUse: Set<LocalModelDescriptor> { Set(model.services.requiredModels) }
+    private var storageLocked: Bool { model.isBusy || modelManager.scanningStorage || modelManager.managingStorage }
 
     init(page: SettingsPage = .services) {
         _page = State(initialValue: page)
@@ -51,14 +53,17 @@ struct SettingsView: View {
         .onAppear { modelManager.refresh(); draft = model.services }
         .onChange(of: model.services) { draft = $0 }
         .onChange(of: draft) { _ in saved = false }
-        .alert("移除此模型？", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { descriptor in
+        .disabled(modelManager.managingStorage)
+        .alert(removal?.title ?? "", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal) { request in
             Button("取消", role: .cancel) {}
-            Button("移除", role: .destructive) {
-                guard !model.isBusy else { return }
-                modelManager.remove(descriptor)
+            Button(request.button, role: .destructive) {
+                Task {
+                    guard !model.isBusy else { return }
+                    await modelManager.perform(request, inUse: inUse)
+                }
             }
-        } message: { descriptor in
-            Text("会删除 \(descriptor.displayName) 的应用缓存及共享 Hugging Face 缓存。再次使用需重新下载。")
+        } message: { request in
+            Text(request.message)
         }
     }
 
@@ -188,6 +193,11 @@ struct SettingsView: View {
 
     private var modelCatalogSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            ModelStorageSummary(inUse: inUse, locked: storageLocked, removal: $removal)
+                .onAppear { Task { await modelManager.refreshStorage() } }
+                .onChange(of: modelManager.downloadingModels) { _ in
+                    Task { await modelManager.refreshStorage() }
+                }
             stageHeader(icon: "shippingbox.fill", title: "本地模型", subtitle: "下载后在「服务」中切换")
             settingsPanel(spacing: 8) {
                 pickerRow(title: "模型下载来源", subtitle: modelManager.downloadSource.detail) {
@@ -206,9 +216,33 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(descriptor.displayName) · \(descriptor.languageSupport)").font(.system(size: 12, weight: .medium))
                             Text(descriptor.modelID).font(.system(size: 10, design: .monospaced)).foregroundStyle(detail)
+                                .lineLimit(1).truncationMode(.middle).help(descriptor.modelID)
                         }
-                        Spacer()
-                        downloadStatus(descriptor)
+                        Spacer(minLength: 0)
+                        if let entry = modelManager.storage?[descriptor], entry.total > 0,
+                           modelManager.state(for: descriptor) != .downloading {
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(storageSize(entry.total)).font(.system(size: 12, weight: .semibold))
+                                if entry.shared != nil {
+                                    Text(entry.hasManifest ? "含共享缓存" : "共享缓存").foregroundStyle(detail)
+                                } else if entry.residual > 0 {
+                                    Text(entry.hasManifest ? "含下载残留" : "下载残留").foregroundStyle(VoiceStyle.amber)
+                                } else if let source = LocalModelManager.modelSource(for: descriptor) {
+                                    Text(source.name).foregroundStyle(detail)
+                                }
+                            }.font(.system(size: 10)).monospacedDigit().fixedSize()
+                        }
+                        if modelManager.state(for: descriptor) != .downloaded,
+                           modelManager.state(for: descriptor) != .downloading,
+                           !inUse.contains(descriptor),
+                           modelManager.storage?[descriptor].shared != nil {
+                            VStack(alignment: .trailing, spacing: 5) {
+                                downloadStatus(descriptor)
+                                sharedCacheButton(descriptor)
+                            }
+                        } else {
+                            downloadStatus(descriptor)
+                        }
                     }
                 }
             }
@@ -304,22 +338,41 @@ struct SettingsView: View {
         }.padding(.top, 2)
     }
 
+    private func sharedCacheButton(_ descriptor: LocalModelDescriptor) -> some View {
+        Button("清除共享缓存") { removal = modelManager.storage?.request(.removeShared(descriptor)) }
+            .font(.system(size: 11)).buttonStyle(.borderless).disabled(storageLocked)
+    }
+
+    @ViewBuilder
+    private func storageControls(_ descriptor: LocalModelDescriptor) -> some View {
+        let entry = modelManager.storage?[descriptor]
+        if inUse.contains(descriptor) {
+            Label("使用中", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(VoiceStyle.mint)
+                .frame(width: 84).help("请先在「服务」中切换模型并保存，再移除。")
+        } else if let entry {
+            VStack(alignment: .trailing, spacing: 4) {
+                if entry.hasManifest {
+                    Button("移除") { removal = modelManager.storage?.request(.remove(descriptor)) }
+                        .buttonStyle(VoiceButtonStyle(prominent: false, compact: true))
+                        .help("仅移除 FnSay 的本地副本")
+                }
+                if entry.shared != nil { sharedCacheButton(descriptor) }
+                if !entry.hasManifest && entry.shared == nil {
+                    Text("外部模型").font(.caption).foregroundStyle(detail)
+                }
+            }
+            .fixedSize().disabled(storageLocked)
+        } else {
+            Text("已下载").font(.caption).foregroundStyle(VoiceStyle.mint)
+        }
+    }
+
     @ViewBuilder
     private func downloadStatus(_ descriptor: LocalModelDescriptor) -> some View {
         switch modelManager.state(for: descriptor) {
         case .downloaded:
-            let source = LocalModelManager.modelSource(for: descriptor)?.name
-            HStack(spacing: 8) {
-                Label(source.map { "已下载 · \($0)" } ?? "已下载", systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(VoiceStyle.mint)
-                Button {
-                    removal = descriptor
-                } label: {
-                    Label("移除", systemImage: "trash")
-                }
-                .buttonStyle(VoiceButtonStyle(prominent: false, compact: true))
-                .disabled(model.isBusy)
-            }
+            storageControls(descriptor)
         case .downloading:
             let isPaused = modelManager.pausedModels.contains(descriptor)
             VStack(alignment: .trailing, spacing: 3) {

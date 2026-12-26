@@ -44,6 +44,7 @@ struct ContentView: View {
             }
         }
         .background { VoiceStyle.backdrop }
+        .disabled(onboardingModelManager.managingStorage)
         .foregroundStyle(VoiceStyle.ink)
         .tint(accent)
         .preferredColorScheme(.light)

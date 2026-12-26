@@ -193,6 +193,7 @@ def main() -> None:
     (destination / "model-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    (destination / ".fnsay-partial").unlink(missing_ok=True)
     print(json.dumps({"event": "progress", "percent": 100.0}, ensure_ascii=False), flush=True)
     print(json.dumps({"event": "complete", **manifest}, ensure_ascii=False), flush=True)
 
