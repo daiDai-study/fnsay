@@ -80,7 +80,10 @@ struct Checks {
                                          prefetch: "completed", prefetchPercent: 100, prefetchSeconds: 3.22)
         precondition(complete.detail(total: 0.36).contains("100% · 3.22 秒"))
         precondition(!timing.detail(total: 8.71).contains("-0.01"))
-        let model = AppModel(defaults: defaults, speech: speech)
+        try await checkPermissionRecovery()
+        let model = AppModel(defaults: defaults, speech: speech, readPermissions: {
+            DictationPermissions(microphone: .authorized, accessibility: true)
+        })
         if ProcessInfo.processInfo.environment["FNSAY_CHECK_WORKERS"] == "1" {
             try await checkWorkers()
         }
@@ -362,6 +365,82 @@ struct Checks {
         await Task.yield()
         precondition(model.onboardingStep == .introduction && !model.isBusy)
         print("Passed: settings migration, privacy, cleanup, cancellation, skip, duplicate callbacks, empty speech")
+    }
+
+    @MainActor
+    static func checkPermissionRecovery() async throws {
+        let suite = "io.github.daidai-study.fnsay.tests.permissions.\(UUID())"
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
+        var permissions = DictationPermissions(microphone: .notDetermined, accessibility: false)
+        let speech = FakeSpeech()
+        var attempts: [String] = []
+        var copies: [String] = []
+        var restored = 0
+        var result: Result<Void, TextInjector.Failure> = .success(())
+        let injector = TextInjector(restore: { _ in restored += 1; return false }, paste: { text, _ in
+            attempts.append(text)
+            return result
+        }, copy: { copies.append($0); return true })
+        let snapshots = ProcessInfo.processInfo.environment["FNSAY_SNAPSHOTS"] != nil
+        if snapshots {
+            _ = NSApplication.shared
+            let setup = AppModel(defaults: preferences, speech: speech, readPermissions: { permissions }, injector: injector)
+            try snapshot(ContentView(), model: setup, name: "permission-setup")
+        }
+        // Migrating onboarding progress must not imply consent to either permission.
+        preferences.set(true, forKey: "hasCompletedOnboarding")
+        permissions.microphone = .denied
+        let model = AppModel(defaults: preferences, speech: speech, readPermissions: { permissions }, injector: injector)
+        model.services.selectedASRProvider = .openAICompatible
+        model.services.outputMode = .original
+        precondition(!model.isOnboarding && !model.permissions.ready && model.headerStatus == "需要授权")
+        model.toggleRecording()
+        precondition(!model.isBusy && speech.locale.isEmpty)
+        permissions.microphone = .authorized
+        model.refreshPermissions()
+        model.toggleRecording()
+        model.insertionTarget = TextInjector.Target(application: .current, name: "示例编辑器")
+        speech.state?(.recording)
+        await Task.yield()
+        model.confirmRecording()
+        speech.transcript?("明天上午十点开会。", true)
+        await Task.yield()
+        precondition(model.insertionFailure == .accessibility && !model.isBusy && !model.canRetry)
+        precondition(model.output == "明天上午十点开会。" && attempts.isEmpty && restored == 0 && copies.isEmpty)
+        if snapshots {
+            model.services = ServiceSettings()
+            try snapshot(ContentView(), model: model, name: "permission-result", width: 720, height: 520)
+            let panel = RecorderPanelController(model: model)
+            try capture(panel.window!.contentView!, name: "overlay-permission")
+        }
+        model.dismissPanel()
+        model.copyOutput()
+        precondition(copies == [model.output] && model.status == "已复制" && model.insertionFailure == .accessibility)
+        permissions.accessibility = true
+        model.refreshPermissions()
+        precondition(model.permissions.ready && model.canRetry && attempts.isEmpty && restored == 0)
+        if snapshots {
+            let panel = RecorderPanelController(model: model)
+            try capture(panel.window!.contentView!, name: "overlay-retry")
+        }
+        model.output = "改到明天下午。"
+        for failure in [TextInjector.Failure.targetUnavailable, .paste] {
+            result = .failure(failure)
+            model.insertOutput()
+            precondition(!model.isBusy && model.insertionFailure == failure && model.output == "改到明天下午。")
+            precondition(model.insertionHint == failure.reason && model.canRetry)
+        }
+        result = .success(())
+        model.insertOutput()
+        precondition(!model.isBusy && model.insertionFailure == nil && model.status == "已发送粘贴指令")
+        precondition(attempts == Array(repeating: model.output, count: 3) && restored == 3)
+        permissions.accessibility = false
+        model.insertOutput()
+        precondition(!model.canRetry && model.insertionFailure == .accessibility && attempts.count == 3)
+        model.clear()
+        precondition(model.insertionFailure == nil && model.insertionTarget == nil && model.output.isEmpty)
+        print("Passed: permission guidance, blocked microphone, copy, grant without replay, insertion failures, retry and revocation")
     }
 
     static func checkWorkers() async throws {

@@ -36,10 +36,54 @@ struct RecorderOverlayView: View {
     }
     private var hint: String {
         if model.translationFailed { return "原文已保留，可在主窗口查看" }
-        if model.isRecording { return "\(model.services.outputMode.name) · 再按 Fn 结束" }
+        if model.isRecording {
+            return model.shortcutAvailable ? "\(model.services.outputMode.name) · 再按 Fn 结束" : "点击右侧对勾结束口述"
+        }
+        if !model.permissions.accessibility { return "未开启辅助功能，完成后可复制文字" }
         return model.insertionTarget == nil ? "结果将在窗口中显示" : "完成后粘贴到原应用"
     }
     var body: some View {
+        Group {
+            if let reason = model.insertionHint {
+                insertionNotice(reason)
+            } else {
+                recordingControls
+            }
+        }
+        .padding(.horizontal, 15).frame(width: Self.size.width, height: Self.size.height)
+        .foregroundStyle(.white)
+        .background(LinearGradient(colors: [VoiceStyle.ink, Color(red: 0.25, green: 0.16, blue: 0.64)],
+                                   startPoint: .leading, endPoint: .trailing))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func insertionNotice(_ reason: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("未插入到 \(model.targetName)").font(.system(size: 13, weight: .bold))
+                Text(reason).font(.system(size: 11)).foregroundStyle(.white.opacity(0.9))
+            }
+            .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            if !model.permissions.accessibility {
+                Button("去授权") { model.requestAccessibility() }
+                    .accessibilityLabel("开启辅助功能")
+            } else if model.canRetry {
+                Button("重试") { model.insertOutput() }
+                    .accessibilityLabel("重试插入到 \(model.targetName)")
+            }
+            Button("复制") { model.copyOutput() }
+                .tint(mint).disabled(model.output.isEmpty)
+                .accessibilityLabel("复制口述结果")
+            Button { model.dismissPanel() } label: { Image(systemName: "xmark") }
+                .buttonStyle(OverlayButtonStyle(tint: .white.opacity(0.18)))
+                .help("关闭提示，保留文字").accessibilityLabel("关闭提示，保留文字")
+        }
+        .buttonStyle(.bordered).controlSize(.small)
+    }
+
+    private var recordingControls: some View {
         HStack(spacing: 12) {
             if model.translationFailed {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -69,12 +113,6 @@ struct RecorderOverlayView: View {
                     .help("跳过后续处理，直接使用转写文字")
             }
         }
-        .padding(.horizontal, 15).frame(width: Self.size.width, height: Self.size.height)
-        .foregroundStyle(.white)
-        .background(LinearGradient(colors: [VoiceStyle.ink, Color(red: 0.25, green: 0.16, blue: 0.64)],
-                                   startPoint: .leading, endPoint: .trailing))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .environment(\.colorScheme, .dark)
     }
 }
 
