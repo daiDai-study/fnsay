@@ -1,62 +1,83 @@
 import AppKit
 import ApplicationServices
 
-enum TextInjector {
-    private static var didRequestAccessibility = false
+struct TextInjector {
+    enum Failure: Error {
+        case accessibility, targetUnavailable, paste
 
-    static func requestAccessibilityIfNeeded() {
-        guard !AXIsProcessTrusted(), !didRequestAccessibility else { return }
-        didRequestAccessibility = true
-        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary)
-    }
-    struct Target {
-        let application: NSRunningApplication?
-        fileprivate let focusedElement: AXUIElement?
-        fileprivate let selectedRange: CFTypeRef?
-    }
-
-    static func captureTarget(application: NSRunningApplication?) -> Target {
-        guard AXIsProcessTrusted() else {
-            return Target(application: application, focusedElement: nil, selectedRange: nil)
+        var reason: String {
+            switch self {
+            case .accessibility: return "未开启辅助功能"
+            case .targetUnavailable: return "原应用未在前台或已退出"
+            case .paste: return "无法发送粘贴指令"
+            }
         }
+    }
+
+    struct Target {
+        let application: NSRunningApplication
+        let name: String
+        fileprivate var focusedElement: AXUIElement?
+        fileprivate var selectedRange: CFTypeRef?
+
+        init(application: NSRunningApplication, name: String? = nil) {
+            self.application = application
+            self.name = name ?? application.localizedName ?? "原应用"
+        }
+    }
+
+    /// True if the target needed activation and paste must wait for it.
+    let restore: (Target) -> Bool
+    let paste: (String, Target) -> Result<Void, Failure>
+    let copy: (String) -> Bool
+    static let system = TextInjector(restore: restoreFocus, paste: sendPaste, copy: copyText)
+
+    static func captureTarget(application: NSRunningApplication) -> Target {
+        var target = Target(application: application)
+        guard AXIsProcessTrusted() else { return target }
         let systemWide = AXUIElementCreateSystemWide()
         var focusedValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedValue) == .success,
               let focusedValue else {
-            return Target(application: application, focusedElement: nil, selectedRange: nil)
+            return target
         }
         let element = unsafeBitCast(focusedValue, to: AXUIElement.self)
-        var selectedRange: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selectedRange)
-        return Target(application: application, focusedElement: element, selectedRange: selectedRange)
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(element, &pid) == .success, pid == application.processIdentifier else { return target }
+        target.focusedElement = element
+        AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &target.selectedRange)
+        return target
     }
 
-    static func restore(_ target: Target) {
-        if target.application?.isActive != true {
-            target.application?.activate(options: [.activateIgnoringOtherApps])
+    private static func restoreFocus(_ target: Target) -> Bool {
+        let needsActivation = !target.application.isActive
+        if needsActivation {
+            target.application.activate(options: [.activateIgnoringOtherApps])
         }
-        guard let element = target.focusedElement else { return }
+        guard let element = target.focusedElement else { return needsActivation }
         AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         if let selectedRange = target.selectedRange {
             AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, selectedRange)
         }
+        return needsActivation
     }
 
-    static func paste(_ text: String) -> Bool {
-        if !AXIsProcessTrusted() {
-            // macOS can show this prompt repeatedly when called in a retry loop.
-            // Ask once per process, then let the caller report the missing permission.
-            requestAccessibilityIfNeeded()
-            return false
-        }
+    private static func copyText(_ text: String) -> Bool {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        return NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private static func sendPaste(_ text: String, to target: Target) -> Result<Void, Failure> {
+        // Focus and trust can both change while the destination activates.
+        guard AXIsProcessTrusted() else { return .failure(.accessibility) }
+        guard target.application.isActive else { return .failure(.targetUnavailable) }
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else { return false }
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false),
+              copyText(text) else { return .failure(.paste) }
+        guard target.application.isActive else { return .failure(.targetUnavailable) }
         keyDown.flags = .maskCommand; keyUp.flags = .maskCommand
         keyDown.post(tap: .cghidEventTap); keyUp.post(tap: .cghidEventTap)
-        return true
+        return .success(())
     }
 }

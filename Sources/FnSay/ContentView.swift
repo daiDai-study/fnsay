@@ -12,6 +12,9 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if !model.permissions.ready || (model.isOnboarding && model.onboardingStep == .introduction) {
+                DictationPermissionGuide()
+            }
             if model.isOnboarding {
                 GeometryReader { proxy in
                     ScrollView { onboarding.frame(minHeight: proxy.size.height) }
@@ -47,6 +50,9 @@ struct ContentView: View {
         .foregroundStyle(VoiceStyle.ink)
         .tint(accent)
         .preferredColorScheme(.light)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPermissions()
+        }
         .onChange(of: model.services) { _ in if model.isOnboarding { model.prepareModels() } }
         .onChange(of: model.services.selectedASRBackend) { _ in browseNewModels = nil }
         .onChange(of: model.stage) { if $0 == .requesting { showOriginal = false } }
@@ -69,9 +75,9 @@ struct ContentView: View {
             case .complete:
                 onboardingSymbol("checkmark", fill: VoiceStyle.mint)
                 VStack(spacing: 9) {
-                    Text(model.cleanupNotice == nil ? "准备好了" : "请检查测试结果")
+                    Text(model.cleanupNotice == nil ? "语音测试完成" : "请检查测试结果")
                         .font(.system(size: 30, weight: .bold, design: .rounded))
-                    Text("在其他应用的输入框按 Fn 开始，再按一次就会自动粘贴。")
+                    Text(recordingHint)
                         .font(.system(size: 13)).foregroundStyle(detail)
                 }
                 if let notice = model.cleanupNotice {
@@ -98,7 +104,7 @@ struct ContentView: View {
             VStack(spacing: 6) {
                 Button { model.toggleRecording() } label: { onboardingSymbol("mic.fill", fill: accent) }
                     .buttonStyle(.plain).accessibilityLabel("开始语音测试")
-                    .disabled(model.missingModel != nil || model.isBusy)
+                    .disabled(model.missingModel != nil || model.isBusy || model.permissions.microphoneBlocked)
                 Text("试试你的第一句口述")
                     .font(.system(size: 25, weight: .bold))
                 privacyLabel
@@ -171,11 +177,11 @@ struct ContentView: View {
                     Label(model.isBusy ? model.actionTitle : "开始语音测试", systemImage: ready ? "mic.fill" : "lock.fill")
                 }
                 .buttonStyle(VoiceButtonStyle())
-                .disabled(!ready || model.isBusy)
+                .disabled(!ready || model.isBusy || model.permissions.microphoneBlocked)
                 if model.isBusy {
                     cancelButton
                 } else {
-                    Text(ready ? "也可以按 Fn 开始" : "请先下载必需模型")
+                    Text(!ready ? "请先下载必需模型" : model.shortcutAvailable ? "也可以按 Fn 开始" : "测试结果会显示在这里")
                         .font(.system(size: 12)).foregroundStyle(detail)
                 }
             }
@@ -285,11 +291,13 @@ struct ContentView: View {
                 .background(VoiceStyle.primary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Text("FnSay").font(.system(size: 17, weight: .bold, design: .rounded)).fixedSize()
             Spacer()
-            let statusColor = model.isRecording ? VoiceStyle.coral : model.missingModel != nil ? VoiceStyle.amber : VoiceStyle.mint
+            let warning = !model.permissions.ready || !model.shortcutAvailable || model.missingModel != nil
+                || model.insertionFailure != nil || model.translationFailed
+            let statusColor = model.isRecording ? VoiceStyle.coral : warning ? VoiceStyle.amber : VoiceStyle.mint
             Circle().fill(statusColor).frame(width: 7, height: 7)
                 .padding(4).background(statusColor.opacity(0.12), in: Circle())
-            Text(model.status == "准备就绪" && model.missingModel != nil ? "模型待下载" : model.status)
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(detail).lineLimit(2).help(model.status)
+            Text(model.headerStatus)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(detail).lineLimit(2).help(model.headerStatus)
             Button {
                 SettingsWindowController.show(model: model)
             } label: {
@@ -383,6 +391,13 @@ struct ContentView: View {
         }
     }
 
+    private var recordingHint: String {
+        if model.permissions.microphoneBlocked { return "请先开启麦克风，再开始口述。" }
+        if !model.permissions.accessibility { return "可以在这里口述，再复制文字到其他应用。" }
+        if !model.shortcutAvailable { return "Fn 暂不可用，请点击麦克风开始口述。" }
+        return "在这里口述可编辑文字。在其他应用按 Fn 开始，再按一次自动粘贴。"
+    }
+
     private func recorder(compact: Bool) -> some View {
         let needsDownload = model.missingModel != nil && !model.isBusy
         return VStack(spacing: compact ? 9 : 15) {
@@ -399,20 +414,20 @@ struct ContentView: View {
                     HStack(spacing: 10) {
                         Text(needsDownload ? "先下载模型" : model.actionTitle)
                             .font(.system(size: compact ? 22 : 26, weight: .bold))
-                        if !needsDownload && (!model.isBusy || model.isRecording) { keyCap("Fn") }
+                        if !needsDownload && model.shortcutAvailable && (!model.isBusy || model.isRecording) { keyCap("Fn") }
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(VoiceActionStyle())
-            .disabled(needsDownload || (model.isBusy && !model.isRecording))
+            .disabled(needsDownload || (model.isBusy ? !model.isRecording : model.permissions.microphoneBlocked))
             .accessibilityLabel(needsDownload ? "先下载模型" : model.actionTitle)
             if needsDownload {
                 languageControls
             } else {
                 ZStack {
                     VStack(spacing: compact ? 9 : 15) {
-                        Text("在这里口述可编辑文字。在其他应用按 Fn 开始，再按一次自动粘贴。")
+                        Text(recordingHint)
                             .font(.system(size: 13)).foregroundStyle(detail)
                         languageControls
                     }
@@ -471,7 +486,7 @@ struct ContentView: View {
                 } label: {
                     Label("新口述", systemImage: "mic.fill")
                 }
-                .buttonStyle(VoiceButtonStyle()).disabled(model.isBusy || model.missingModel != nil)
+                .buttonStyle(VoiceButtonStyle()).disabled(model.isBusy || model.missingModel != nil || model.permissions.microphoneBlocked)
             }
         }
     }
@@ -611,6 +626,10 @@ struct ContentView: View {
                 if model.stage == .shaping {
                     Text(model.transcript).font(.system(size: 16)).textSelection(.enabled)
                 } else {
+                    if let reason = model.insertionHint {
+                        Label("未插入到 \(model.targetName) · \(reason)", systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout).foregroundStyle(VoiceStyle.amber)
+                    }
                     if let notice = model.cleanupNotice {
                         Label(notice, systemImage: "exclamationmark.triangle")
                             .font(.callout).foregroundStyle(VoiceStyle.amber)
@@ -632,10 +651,12 @@ struct ContentView: View {
                             Label("可直接编辑", systemImage: "pencil").foregroundStyle(detail)
                         }
                         Spacer()
-                        if let app = model.insertionTarget?.application {
-                            Button("再次插入到 \(app.localizedName ?? "原应用")") { model.insertOutput() }
+                        if model.insertionTarget != nil && model.permissions.accessibility {
+                            Button(model.insertionFailure == nil ? "再次插入到 \(model.targetName)" : "重试插入到 \(model.targetName)") {
+                                model.insertOutput()
+                            }
                                 .buttonStyle(VoiceButtonStyle(prominent: false, compact: true))
-                                .disabled(app.isTerminated || model.output.isEmpty || model.isBusy)
+                                .lineLimit(1).disabled(!model.canRetry)
                         }
                         Button { model.copyOutput() } label: { Label("复制", systemImage: "doc.on.doc") }
                             .buttonStyle(VoiceButtonStyle(compact: true))

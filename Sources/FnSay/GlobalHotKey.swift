@@ -2,33 +2,37 @@ import AppKit
 
 final class GlobalHotKey {
     var onPress: (() -> Void)?
-    var onSuppressionAvailable: (() -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var globalMonitor: Any?
     private var localMonitor: Any?
-    private var retryWorkItem: DispatchWorkItem?
     private var fnIsDown = false
-    private(set) var suppressesSystemFnAction = false
+    var suppressesSystemFnAction: Bool { eventTap != nil }
 
     deinit {
         if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: false) }
         if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        retryWorkItem?.cancel()
     }
 
-    func register() -> Bool {
-        if registerSuppressingTap(at: .cgSessionEventTap) {
-            suppressesSystemFnAction = true
-            return true
+    // Called on launch and on permission changes. Never stack multiple monitors.
+    func updateRegistration(accessibility: Bool) {
+        if accessibility {
+            if eventTap != nil { return }
+            if registerSuppressingTap(at: .cgSessionEventTap) {
+                removeFallbackMonitors()
+                return
+            }
+        } else if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
+            if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+            self.eventTap = nil
+            runLoopSource = nil
+            fnIsDown = false
         }
-        suppressesSystemFnAction = false
-        let registered = registerFallbackMonitors()
-        if registered { scheduleSuppressionRetry() }
-        return registered
+        if globalMonitor == nil && localMonitor == nil { registerFallbackMonitors() }
     }
 
     private func registerSuppressingTap(at location: CGEventTapLocation) -> Bool {
@@ -80,7 +84,7 @@ final class GlobalHotKey {
         return true
     }
 
-    private func registerFallbackMonitors() -> Bool {
+    private func registerFallbackMonitors() {
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             self?.handleFallback(event)
         }
@@ -88,31 +92,12 @@ final class GlobalHotKey {
             self?.handleFallback(event)
             return event
         }
-        return globalMonitor != nil && localMonitor != nil
-    }
-
-    private func scheduleSuppressionRetry() {
-        retryWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self, !self.suppressesSystemFnAction else { return }
-            if AXIsProcessTrusted(), self.registerSuppressingTap(at: .cgSessionEventTap) {
-                self.removeFallbackMonitors()
-                self.suppressesSystemFnAction = true
-                self.onSuppressionAvailable?()
-            } else {
-                self.scheduleSuppressionRetry()
-            }
-        }
-        retryWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: workItem)
     }
 
     private func removeFallbackMonitors() {
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor); self.globalMonitor = nil }
         if let localMonitor { NSEvent.removeMonitor(localMonitor); self.localMonitor = nil }
         fnIsDown = false
-        retryWorkItem?.cancel()
-        retryWorkItem = nil
     }
 
     private func handleFallback(_ event: NSEvent) {
