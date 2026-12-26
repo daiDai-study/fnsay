@@ -60,6 +60,7 @@ struct Checks {
     @MainActor
     static func main() async throws {
         try checkRebrand()
+        try checkModelStorage()
         let suite = "io.github.daidai-study.fnsay.tests.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -181,7 +182,9 @@ struct Checks {
             model.timing = "转写 0.68 秒  ·  整理 0.00 秒"
             try snapshot(ContentView(), model: model, name: "result")
             try snapshot(SettingsView(), model: model, name: "settings", width: 680, height: 620)
+            await model.models.refreshStorage()
             try snapshot(SettingsView(page: .models), model: model, name: "models", width: 680, height: 620)
+            try snapshot(SettingsView(page: .models), model: model, name: "models-small", width: 620, height: 550)
             model.clear()
             let local = model.services
             model.services.selectedASRProvider = .openAICompatible

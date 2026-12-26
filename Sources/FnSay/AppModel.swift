@@ -66,8 +66,7 @@ final class AppModel: ObservableObject {
         }
     }
     var missingModel: LocalModelDescriptor? {
-        let required: [LocalModelDescriptor?] = [services.speechModel, services.localTextModel?.descriptor]
-        return required.compactMap { $0 }.first { models.state(for: $0) != .downloaded }
+        services.requiredModels.first { models.state(for: $0) != .downloaded }
     }
 
     private let defaults: UserDefaults
@@ -124,7 +123,7 @@ final class AppModel: ObservableObject {
     }
 
     func applySettings(_ config: ServiceSettings) {
-        guard !isBusy else { return }
+        guard !isBusy, !models.managingStorage else { return }
         if interactive && config.speechModel == nil {
             speech.cancel()
             speech = Self.makeSpeechService(config)
@@ -168,6 +167,10 @@ final class AppModel: ObservableObject {
 
     func startRecording() {
         guard !isBusy else { return }
+        guard !models.managingStorage else {
+            status = "正在清理模型缓存，请稍后再试"
+            return
+        }
         if let missingModel {
             status = "请先下载 \(missingModel.variant)"
             return

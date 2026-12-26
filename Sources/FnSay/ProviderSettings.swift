@@ -182,6 +182,10 @@ struct ServiceSettings: Equatable {
         selectedASRProvider == .local ? selectedASRBackend.modelDescriptor : nil
     }
 
+    var requiredModels: [LocalModelDescriptor] {
+        [speechModel, localTextModel?.descriptor].compactMap { $0 }
+    }
+
     var processor: TextProcessorKind {
         get { outputMode.isTranslation ? translationProcessor : selectedTextProcessor }
         set {
