@@ -221,4 +221,4 @@ app.js / styles.css      网页原型逻辑与样式
 
 ## 许可证
 
-FnSay 基于 [daistudy19/open-typeless](https://github.com/daistudy19/open-typeless) 开发，保留原作者版权声明，主项目采用 [MIT License](LICENSE)。第三方组件和模型适用各自的许可证及使用条款，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+FnSay 采用 [MIT 许可证](LICENSE)。第三方组件和模型适用各自的许可证及使用条款，详见[第三方声明](THIRD_PARTY_NOTICES.md)。

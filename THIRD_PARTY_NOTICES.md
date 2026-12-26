@@ -1,8 +1,6 @@
 # 第三方组件与模型
 
-FnSay 基于 [daistudy19/open-typeless](https://github.com/daistudy19/open-typeless) 开发，原作者的版权声明及 MIT 许可见 [LICENSE](LICENSE)。
-
-FnSay 会随源码分发或在运行时使用以下第三方项目。各项目的名称、代码和模型仍受其各自许可证及使用条款约束。
+FnSay 随源码或安装包分发的第三方组件，以及运行时使用的模型，适用各自的许可证及使用条款。
 
 | 组件 | 用途 | 来源 | 许可证/说明 |
 | --- | --- | --- | --- |
