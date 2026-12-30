@@ -152,6 +152,7 @@ extension LocalASRBackend {
         case .cohereNano: return .cohereNano
         case .nemotron35: return .nemotron35
         case .phonon2: return .phonon2
+        case .tinyASR: return .tinyASR
         case .senseVoice: return .senseVoice
         case .whisperBase: return .whisperBase
         case .whisperEnglish: return .whisperEnglish

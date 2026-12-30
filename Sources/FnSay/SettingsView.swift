@@ -204,7 +204,7 @@ struct SettingsView: View {
                     VoiceMenu(title: "模型下载来源", options: ModelDownloadSource.allCases,
                               selection: $modelManager.downloadSource, name: \.name)
                 }
-                helperText("自动选择会测试两个站点的连通性。Spokenly 固定从 Hugging Face 下载。")
+                helperText("自动选择会测试两个站点的连通性。Spokenly 和 TinyASR 固定从 Hugging Face 下载。")
                 Divider()
                 ForEach(LocalModelDescriptor.allCases) { descriptor in
                     if descriptor != LocalModelDescriptor.allCases.first { Divider() }

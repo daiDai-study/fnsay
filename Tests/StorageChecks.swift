@@ -14,6 +14,18 @@ extension Checks {
             return url
         }
         func exists(_ url: URL) -> Bool { files.fileExists(atPath: url.path) }
+        let tiny = base.appendingPathComponent("tinyASR")
+        _ = try write(tiny, "config.json")
+        _ = try write(tiny, "model.safetensors")
+        precondition(!LocalModelManager.hasTinyASRFiles(at: tiny))
+        for (name, size) in [("zh.tzf", 49_852_403), ("en-ru-uk.tzf", 38_257_705),
+                             ("tinylid.bin", 4_443_098), ("silero_vad.onnx", 2_204_103)] {
+            let file = try FileHandle(forWritingTo: write(tiny, name))
+            precondition(!LocalModelManager.hasTinyASRFiles(at: tiny))
+            try file.truncate(atOffset: UInt64(size))
+            try file.close()
+        }
+        precondition(LocalModelManager.hasTinyASRFiles(at: tiny))
         let active = Set(ServiceSettings().requiredModels)
         precondition(active == [.cohereFull, .spokenly])
         var remote = ServiceSettings()

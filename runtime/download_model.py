@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -16,6 +17,41 @@ from pathlib import Path
 SPOKENLY_ID = "cserb/Spokenly-Cleanup-1-MLX-8bit"
 SPOKENLY_REVISION = "0a81afa8a4ba33f4621a8206ec49e7c1b6ef1068"
 SPOKENLY_SHA256 = "fcc65b020f51c84e2133945300f8d8b76928f2f67f35f5607661e27c7d5f25be"
+TINYASR_ID = "TelegramMessenger/TinyASR"
+# tinyasr-kit 0.1.0 pins the HF revision and verifies each gzip before publishing
+# it. Also verify the extracted files, including any reused after cancellation.
+TINYASR_REVISION = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
+TINYASR_FILES = {
+    "zh.tzf": "77e634e6b16298862169df056b9f279dc9d4fd13f982eccc4f690c86a35e1bdd",
+    "en-ru-uk.tzf": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+    "tinylid.bin": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc",
+    "silero_vad.onnx": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+}
+
+
+def download_tinyasr(destination: Path) -> Path:
+    from tinyasr_kit.models import fetch_model
+
+    # The repository also contains several GB of training checkpoints. Never
+    # snapshot it, even for a dry run. fetch_model only fetches models/<name>.gz.
+    root = destination / "models"
+    directory = root / TINYASR_REVISION[:12]
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root) as staging:
+        for name, expected in TINYASR_FILES.items():
+            path = directory / name
+            if path.is_file():
+                with path.open("rb") as cached:
+                    if hashlib.file_digest(cached, "sha256").hexdigest() == expected:
+                        continue
+            downloaded = fetch_model(name, Path(staging))
+            if downloaded.parent.name != directory.name:
+                raise RuntimeError("TinyASR 运行库与模型版本不匹配")
+            with downloaded.open("rb") as weights:
+                if hashlib.file_digest(weights, "sha256").hexdigest() != expected:
+                    raise RuntimeError(f"TinyASR 校验失败：{name}，请重新下载")
+            downloaded.replace(path)
+    return directory
 
 
 def probe_latency(url: str, attempts: int = 3) -> tuple[bool, float]:
@@ -143,9 +179,9 @@ def main() -> None:
     destination = Path(destination_arg).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     hf_latency = ms_latency = float("inf")
-    revision = SPOKENLY_REVISION if hf_model_id == SPOKENLY_ID else None
-    if hf_model_id == SPOKENLY_ID:
-        # This specific MLX conversion is only supported from Hugging Face.
+    revision = {SPOKENLY_ID: SPOKENLY_REVISION, TINYASR_ID: TINYASR_REVISION}.get(hf_model_id)
+    if revision:
+        # Pinned, verified models are only supported from Hugging Face.
         source = "huggingFace"
     elif requested_source == "automatic":
         source, hf_latency, ms_latency = choose_source(hf_model_id, modelscope_model_id)
@@ -159,12 +195,17 @@ def main() -> None:
         selection["modelScopeLatencyMs"] = round(ms_latency * 1000)
     print(json.dumps(selection, ensure_ascii=False), flush=True)
     model_id = modelscope_model_id if source == "modelScope" else hf_model_id
-    total = estimate_hugging_face_size(model_id, revision) if source == "huggingFace" else None
+    if model_id == TINYASR_ID:
+        total = 94_757_309  # monitor_progress measures extracted bytes, not gzip bytes.
+    else:
+        total = estimate_hugging_face_size(model_id, revision) if source == "huggingFace" else None
     stop = threading.Event()
     monitor = threading.Thread(target=monitor_progress, args=(destination, total, stop), daemon=True)
     monitor.start()
     try:
-        if source == "modelScope":
+        if model_id == TINYASR_ID:
+            model_path = download_tinyasr(destination)
+        elif source == "modelScope":
             model_path = download_model_scope(model_id, destination)
         elif source == "huggingFace":
             model_path = download_hugging_face(model_id, destination, revision)

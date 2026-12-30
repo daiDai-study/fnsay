@@ -35,7 +35,7 @@ def start_worker(python, worker, env):
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, help="Existing local model directory")
-    parser.add_argument("--engine", choices=["qwen", "sensevoice", "whisper", "nemotron", "cohere", "phonon2", "spark", "spokenly"], default="qwen")
+    parser.add_argument("--engine", choices=["qwen", "sensevoice", "whisper", "nemotron", "cohere", "phonon2", "tinyasr", "spark", "spokenly"], default="qwen")
     parser.add_argument("--english", type=Path, help="Path to an English WAV sample")
     parser.add_argument("--english-only", action="store_true", help="Skip Mandarin and mixed samples")
     parser.add_argument("--sample", type=Path, help="Use a single WAV sample in any supported language")

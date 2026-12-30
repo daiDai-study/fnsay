@@ -138,7 +138,7 @@ struct ContentView: View {
                 }
                 if let speechModel = model.services.speechModel {
                     HStack {
-                        Label("本地模型", systemImage: "internaldrive")
+                        Label(speechModel == .tinyASR ? "本地模型 · Hugging Face" : "本地模型", systemImage: "internaldrive")
                             .font(.system(size: 12)).foregroundStyle(detail)
                         Spacer()
                         onboardingDownloadStatus(speechModel)
@@ -314,14 +314,17 @@ struct ContentView: View {
     }
 
     private var languageHint: String {
-        model.availableLanguages.count == 1 ? "当前模型仅支持英文" : "你说的语言"
+        if model.services.speechModel == .tinyASR { return "每次识别一种语言" }
+        return model.availableLanguages.count == 1 ? "当前模型仅支持英文" : "你说的语言"
     }
 
     private var languagePicker: some View {
         VoiceSegments(options: model.availableLanguages, selection: $model.selectedLanguage, title: \.name)
             .frame(width: CGFloat(model.availableLanguages.count) * 76)
             .accessibilityLabel("口述语言")
-            .help("只影响下次识别。中英混说建议选自动识别，翻译请在输出方式中选择。")
+            .help(model.services.speechModel == .tinyASR
+                  ? "自动识别会为整段录音选择中文或英文，短句建议手动选择。"
+                  : "只影响下次识别。中英混说建议选自动识别，翻译请在输出方式中选择。")
             .disabled(model.isBusy)
     }
 
@@ -346,7 +349,8 @@ struct ContentView: View {
     private var languageControls: some View {
         HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 7) {
-                controlHeading("口述语言", hint: model.availableLanguages.count == 1 ? languageHint : "中英混说选自动识别")
+                controlHeading("口述语言", hint: model.availableLanguages.count == 1 || model.services.speechModel == .tinyASR
+                               ? languageHint : "中英混说选自动识别")
                 if model.availableLanguages.count == 1 {
                     Label("English", systemImage: "lock.fill")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
@@ -493,7 +497,7 @@ struct ContentView: View {
     }
 
     private var showNewModels: Bool {
-        browseNewModels ?? [.cohereFull, .cohereNano, .nemotron35, .phonon2].contains(model.services.selectedASRBackend)
+        browseNewModels ?? [.cohereFull, .cohereNano, .nemotron35, .phonon2, .tinyASR].contains(model.services.selectedASRBackend)
     }
 
     private var modelChoices: some View {
@@ -514,8 +518,9 @@ struct ContentView: View {
                 if showNewModels {
                     choice(.cohereFull, title: "Cohere 2", detail: "完整版", icon: "text.quote", color: accent, size: "2.57 GB")
                     choice(.cohereNano, title: "Cohere 2", detail: "Nano", icon: "bolt.fill", color: VoiceStyle.mint, size: "568 MB")
-                    choice(.nemotron35, title: "Nemotron", detail: "3.5 ASR · 0.6B", icon: "waveform", color: VoiceStyle.mint, size: "756 MB")
-                    choice(.phonon2, title: "Phonon-2", detail: "Parakeet TDT v3", icon: "character.bubble", color: VoiceStyle.amber, size: "350 MB")
+                    choice(.nemotron35, title: "Nemotron", detail: "3.5 · 0.6B", icon: "waveform", color: VoiceStyle.mint, size: "756 MB")
+                    choice(.phonon2, title: "Phonon-2", detail: "Parakeet", icon: "character.bubble", color: VoiceStyle.amber, size: "350 MB")
+                    choice(.tinyASR, title: "TinyASR", detail: "轻量 · INT4", icon: "waveform", color: accent, size: "76 MB")
                 } else {
                     choice(.senseVoice, title: "极速", detail: "日常短句", icon: "bolt.fill", color: VoiceStyle.amber)
                     choice(.mlx06B4bit, title: "均衡", detail: "中英混说", icon: "waveform", color: accent)
@@ -536,7 +541,7 @@ struct ContentView: View {
         let active = model.services.selectedASRBackend == backend
         let installed = onboardingModelManager.state(for: backend.modelDescriptor) == .downloaded
         let compact = showNewModels
-        let iconSize: CGFloat = compact ? 28 : 36
+        let iconSize: CGFloat = compact ? 24 : 36
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
         let status = Group {
             if active {
@@ -562,9 +567,10 @@ struct ContentView: View {
                     Spacer(minLength: 0)
                     if !compact { status }
                 }
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     Text(size.map { "\(backend.modelDescriptor.languageSupport) · \($0)" } ?? backend.modelDescriptor.variant)
                         .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.9)
                         .foregroundStyle(active ? accent : VoiceStyle.detail)
                     if compact {
                         Spacer(minLength: 0)
@@ -573,7 +579,7 @@ struct ContentView: View {
                 }
                 .frame(minHeight: compact ? 16 : nil)
             }
-            .padding(.horizontal, compact ? 12 : 16).padding(.vertical, 16)
+            .padding(.horizontal, compact ? 9 : 16).padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(active ? VoiceStyle.lilac : Color.white, in: shape)
             .overlay(shape.strokeBorder(active ? accent : VoiceStyle.hairline, lineWidth: active ? 1.6 : 1))

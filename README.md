@@ -14,7 +14,7 @@ FnSay 是一款开源的 macOS 中英文语音输入工具。把光标放进输�
 
 - 按一下 `Fn` 开始录音，再按一下 `Fn` 结束录音。
 - 悬浮条显示录音时长、转写、整理或翻译阶段；可取消或直接使用原文。
-- 本地 MLX 运行 Cohere Transcribe 2（完整版 / Nano）、NVIDIA Nemotron 3.5、Phonon-2、Qwen3-ASR、SenseVoice Small 或 Whisper，主窗口可以直接选择模型。
+- 主窗口可直接切换本地模型：CPU 运行 TinyASR，MLX 运行 Cohere Transcribe 2（完整版 / Nano）、NVIDIA Nemotron 3.5、Phonon-2、Qwen3-ASR、SenseVoice Small 或 Whisper。
 - 默认用 Spokenly 整理，也可选轻量规则、本地 Spark-X2.5-1.7B（4-bit 加速或原精度）或外部服务。
 - 将最终文本自动插入录音开始时的光标位置，适用于 Codex、飞书及其他可编辑文本的 macOS 应用。
 - 在应用内开始口述时，文字留在窗口中供编辑、复制；结果卡展示各阶段耗时。
@@ -32,7 +32,7 @@ Fn 开始录音
 Fn 结束录音 ----> 取消
       |
       v
-  本地 MLX 识别模型 / 外部 ASR API
+  本地识别模型（MLX / CPU）/ 外部 ASR API
       |
       +---- 原文 ----> 直接输出转写，不调用 LLM
       +---- 整理 ----> 本地 Spokenly / 轻量规则 / 本地 Spark / 外部 LLM
@@ -77,6 +77,7 @@ uv python install 3.12.13
 ```bash
 uv venv .venv-qwen-mlx --python 3.12
 uv pip install --python .venv-qwen-mlx/bin/python mlx==0.33.0 mlx-audio==0.6.13 sentencepiece==0.2.3
+uv pip install --python .venv-qwen-mlx/bin/python tinyasr-kit==0.1.0 av==19.1.0
 uv pip install --python .venv-qwen-mlx/bin/python modelscope
 
 uv venv .venv-spark --python 3.12
@@ -116,13 +117,14 @@ export FNSAY_SPARK_PYTHON=/path/to/python
 | [Cohere Transcribe 2 Nano](https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit) · 8-bit | 中文、英文 | 约 568 MB，日常单语口述；短句建议手动选语言 |
 | [Nemotron 3.5 ASR 0.6B](https://huggingface.co/mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit) · 8-bit | 中文、英文 | 约 756 MB，低延迟双语备选，应用在结束录音后转写 |
 | [Phonon-2](https://huggingface.co/mlx-community/Phonon-2) | 仅英文 | 约 350 MB，基于 Parakeet TDT v3 的英文专用模型 |
+| [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) · INT4 | 普通话、英文 | 约 76 MB，CPU 离线识别；每次口述使用一种语言，短句建议手动选语言 |
 | 极速 · SenseVoice Small | 中文、英文 | 短句、聊天；英文术语可能误识别 |
 | Qwen3-ASR 0.6B 4-bit / 8-bit | 中文、英文 | 日常口述和中英混说，4-bit 对应「均衡」 |
 | Qwen3-ASR 1.7B 4-bit / 8-bit | 中文、英文 | 专业词汇，8-bit 对应「精细」 |
 | [Whisper Base](https://huggingface.co/mlx-community/whisper-base-asr-fp16) | 中文、英文 | 轻量备选；中文同音字、混说专名可能出错 |
 | [Whisper Base.en](https://huggingface.co/mlx-community/whisper-base.en-asr-fp16) | 仅英文 | 英文口述，切回双语模型时恢复原语言偏好 |
 
-详见[本机复测和模型选型](docs/local-performance.md)。
+在「新模型 → TinyASR」中选择并下载后即可使用。自动识别会在停录后用 TinyLID 为整段录音选择简体中文或英文，不会逐句切换。中英混说较多时建议使用 Qwen3-ASR。详见[本机复测和模型选型](docs/local-performance.md)。
 
 全新安装的模型缓存位于 `~/.cache/fnsay/models`。若新目录不存在，会原地复用已有的 `~/.cache/open-typeless/models`，无需重新下载。可通过 `FNSAY_MODEL_CACHE` 指定其他目录；应用也兼容旧版 `OPEN_TYPELESS_` 前缀的缓存和 Python 路径设置。首次使用新模型需在启动向导或设置页面手动下载。
 
@@ -132,6 +134,7 @@ export FNSAY_SPARK_PYTHON=/path/to/python
 | Cohere Transcribe 2 Nano | `mlx-community/cohere-transcribe-2.0-nano-8bit` | `mlx-community/cohere-transcribe-2.0-nano-8bit` |
 | Nemotron 3.5 ASR | `mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit` | `mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit` |
 | Phonon-2 | `mlx-community/Phonon-2` | `mlx-community/Phonon-2` |
+| TinyASR | `TelegramMessenger/TinyASR` | 不适用 |
 | SenseVoice Small | `mlx-community/SenseVoiceSmall` | `mlx-community/SenseVoiceSmall` |
 | Whisper Base | `mlx-community/whisper-base-asr-fp16` | `mlx-community/whisper-base-asr-fp16` |
 | Whisper Base.en | `mlx-community/whisper-base.en-asr-fp16` | `mlx-community/whisper-base.en-asr-fp16` |
@@ -146,6 +149,7 @@ export FNSAY_SPARK_PYTHON=/path/to/python
 
 - **自动选择**：应用并行探测当前模型在 Hugging Face 和 ModelScope 的实际 HTTPS 仓库地址，各测试 3 次并取中位响应延迟，选择更快的可用源。
 - **手动选择**：也可以固定使用 Hugging Face 或 ModelScope。Spokenly 仅从 Hugging Face 获取固定版本的 MLX 8-bit 权重，校验后在进程启动时量化为 4-bit，不改写原文件。
+- **TinyASR**：固定从 Hugging Face 下载中英文识别包、TinyLID 和 Silero VAD，校验解压后占用约 95 MB。不下载其他语言包或训练权重。
 - **下载控制**：下载页面显示百分比、已下载大小、速度和状态，并支持暂停、继续、取消。
 
 ModelScope 下载需要运行时包含 `modelscope` 依赖，请按上面的命令安装。
