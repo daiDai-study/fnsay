@@ -117,6 +117,9 @@ struct Checks {
         precondition(full.engine == "cohere" && full.modelDescriptor == .cohereFull)
         precondition(full.modelDescriptor.modelID == "mlx-community/cohere-transcribe-2.0-8bit")
         precondition(full.modelDescriptor.modelScopeID == full.modelDescriptor.modelID)
+        let tiny = LocalASRBackend.tinyASR
+        precondition(tiny.engine == "tinyasr" && tiny.modelDescriptor == .tinyASR)
+        precondition(tiny.modelDescriptor.modelID == "TelegramMessenger/TinyASR")
         precondition(LocalModelManager.modelRoot(for: .cohereFull) != LocalModelManager.modelRoot(for: .cohereNano))
         model.services.selectedASRBackend = full
         precondition(model.selectedLanguage == mandarin && model.services.outputMode == .cleanup)
@@ -156,6 +159,8 @@ struct Checks {
             try snapshot(SettingsView(), model: model, name: "cohere-settings", width: 620, height: 550)
             model.services.selectedASRBackend = .phonon2
             try snapshot(ContentView(), model: model, name: "phonon", width: 720, height: 520)
+            model.services.selectedASRBackend = .tinyASR
+            try snapshot(ContentView(), model: model, name: "tinyasr", width: 720, height: 520)
             model.services.selectedASRBackend = .whisperEnglish
             model.services.outputMode = .toChinese
             try snapshot(ContentView(), model: model, name: "translation", width: 720, height: 520)
@@ -222,7 +227,7 @@ struct Checks {
         precondition(upgraded.localTextModel == .spark(.sparkX25))
         upgraded.outputMode = .cleanup
         precondition(upgraded.localTextModel == .spokenly)
-        for backend in [LocalASRBackend.cohereNano, .cohereFull, .cohereNano] {
+        for backend in [LocalASRBackend.cohereNano, .tinyASR, .cohereFull, .cohereNano] {
             config.selectedASRBackend = backend
             model.applySettings(config)
             let saved = ServiceSettings.load(from: defaults)
@@ -446,11 +451,13 @@ struct Checks {
     }
 
     static func checkWorkers() async throws {
-        let audio = URL(fileURLWithPath: "benchmarks/audio/mandarin.wav")
-        precondition(FileManager.default.fileExists(atPath: audio.path))
         let python = RuntimeLocator.python(environmentName: ".venv-qwen-mlx")
         precondition(python?.path.contains("/Runtimes/") == true, "Expected bundled runtime")
         let englishURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["FNSAY_ENGLISH_AUDIO"]!)
+        let tinyOnly = ProcessInfo.processInfo.environment["FNSAY_CHECK_TINYASR"] == "1"
+        let audio = tinyOnly ? englishURL.deletingLastPathComponent().appendingPathComponent("mandarin48.wav")
+                             : URL(fileURLWithPath: "benchmarks/audio/mandarin.wav")
+        precondition(FileManager.default.fileExists(atPath: audio.path))
         var english = ""
         let defaultsOnly = ProcessInfo.processInfo.environment["FNSAY_CHECK_DEFAULTS"] == "1"
         var backends: [LocalASRBackend] = defaultsOnly ? [.cohereFull] : [.mlx06B4bit, .senseVoice]
@@ -460,6 +467,7 @@ struct Checks {
         if !defaultsOnly && ProcessInfo.processInfo.environment["FNSAY_CHECK_NEW_ASR"] == "1" {
             backends += [.cohereFull, .cohereNano, .nemotron35, .phonon2]
         }
+        if tinyOnly { backends = [.tinyASR] }
         for backend in backends {
             let client = QwenModelClient(backend: backend)
             client.warmUp()
@@ -494,7 +502,12 @@ struct Checks {
                 let result: QwenModelClient.Result = try await withCheckedThrowingContinuation { continuation in
                     client.transcribe(audioURL: audio, language: language) { continuation.resume(with: $0) }
                 }
-                precondition(result.text.contains("简单的版本"), "\(backend.name): \(result.text)")
+                if backend == .tinyASR {
+                    precondition(result.text.contains("会议") && result.text.contains("设计团队"), result.text)
+                    precondition(result.language == "Chinese" && result.audioSeconds != nil)
+                } else {
+                    precondition(result.text.contains("简单的版本"), "\(backend.name): \(result.text)")
+                }
                 if backend == .cohereFull, language == "Chinese" {
                     precondition(result.prefetch == "recent")
                     precondition(result.prefetchPercent == nil && result.prefetchSeconds == nil)
@@ -506,10 +519,12 @@ struct Checks {
                     client.transcribe(audioURL: englishURL, language: language) { continuation.resume(with: $0) }
                 }
                 precondition(sample.text.lowercased().contains("your name") && sample.text.count < 40, "\(backend.name): \(sample.text)")
+                if backend == .tinyASR { precondition(sample.language == "English") }
                 print("Passed \(language ?? "auto") \(backend.name): \(sample.text)")
                 if defaultsOnly || backend == .senseVoice { english = sample.text }
             }
         }
+        if tinyOnly { return }
         var textModels: [LocalTextModel] = [.spokenly]
         if !defaultsOnly { textModels += SparkPrecision.allCases.map(LocalTextModel.spark) }
         for variant in textModels {

@@ -6,6 +6,9 @@ FnSay 随源码或安装包分发的第三方组件，以及运行时使用的�
 | --- | --- | --- | --- |
 | MLX | Apple Silicon 上的机器学习运行时 | <https://github.com/ml-explore/mlx> | 以其仓库中的许可证为准 |
 | mlx-audio | 本地语音识别模型的 MLX 音频推理 | <https://github.com/Blaizzy/mlx-audio> | 以其仓库中的许可证为准 |
+| TinyASR / TinyLID | 本地语音识别和语言检测 | [引擎](https://github.com/dkaraush/tinyasr) · [模型](https://huggingface.co/TelegramMessenger/TinyASR) | Apache-2.0；语音活动检测使用 [Silero VAD](https://github.com/snakers4/silero-vad)（MIT） |
+| tinyasr-kit | TinyASR 的 Python 绑定和原生运行库 | <https://github.com/ahmetoner/tinyasr-kit> | MIT、Apache-2.0；许可证随 Python 包分发 |
+| PyAV | TinyASR 录音解码与重采样 | <https://github.com/PyAV-Org/PyAV> | BSD-3-Clause；随附的 FFmpeg 动态库适用各自的许可证 |
 | Cohere Transcribe 2 完整版 | 默认本地识别 | [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) · [MLX 8-bit](https://huggingface.co/mlx-community/cohere-transcribe-2.0-8bit) | Apache-2.0 |
 | Cohere Transcribe 2 Nano | 可选本地识别 | [Cohere Labs](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) · [MLX 8-bit](https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit) | Apache-2.0 |
 | NVIDIA Nemotron 3.5 ASR Streaming 0.6B | 可选本地识别 | [NVIDIA](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) · [MLX 8-bit](https://huggingface.co/mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit) | 原模型卡标注 OpenMDW 1.1，MLX 转换模型卡标注 NVIDIA Open Model License，使用或分发前请核对两者条款 |

@@ -5,6 +5,7 @@ enum LocalASRBackend: String, CaseIterable, Identifiable, Hashable {
     case cohereNano
     case nemotron35
     case phonon2
+    case tinyASR
     case senseVoice
     case mlx4bit
     case mlx8bit
@@ -21,6 +22,7 @@ enum LocalASRBackend: String, CaseIterable, Identifiable, Hashable {
         case .cohereFull, .cohereNano: return "cohere"
         case .nemotron35: return "nemotron"
         case .phonon2: return "phonon2"
+        case .tinyASR: return "tinyasr"
         case .senseVoice: return "sensevoice"
         case .whisperBase, .whisperEnglish: return "whisper"
         case .mlx4bit, .mlx8bit, .mlx06B4bit, .mlx06B8bit: return "qwen"
@@ -32,6 +34,7 @@ enum LocalASRBackend: String, CaseIterable, Identifiable, Hashable {
         case .cohereNano: return "约 568 MB · 短句建议手动选语言"
         case .nemotron35: return "约 756 MB · NVIDIA 中英文识别"
         case .phonon2: return "约 350 MB · 英文专用，基于 Parakeet"
+        case .tinyASR: return "约 76 MB · 每次识别一种语言，短句建议手动选语言"
         case .senseVoice: return "极速 · 适合短句，英文术语可能不准"
         case .whisperBase: return "轻量 · 约 148 MB，中文可能出现同音字"
         case .whisperEnglish: return "约 148 MB · 口述语言固定为英文"

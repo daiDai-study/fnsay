@@ -30,6 +30,7 @@ enum LocalModelDescriptor: String, CaseIterable, Identifiable {
     case cohereNano
     case nemotron35
     case phonon2
+    case tinyASR
     case qwenMLX4Bit
     case qwenMLX8Bit
     case qwen06BMLX4Bit
@@ -47,6 +48,7 @@ enum LocalModelDescriptor: String, CaseIterable, Identifiable {
         case .cohereNano: return "mlx-community/cohere-transcribe-2.0-nano-8bit"
         case .nemotron35: return "mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit"
         case .phonon2: return "mlx-community/Phonon-2"
+        case .tinyASR: return "TelegramMessenger/TinyASR"
         case .qwenMLX4Bit: return "mlx-community/Qwen3-ASR-1.7B-4bit"
         case .qwenMLX8Bit: return "mlx-community/Qwen3-ASR-1.7B-8bit"
         case .qwen06BMLX4Bit: return "mlx-community/Qwen3-ASR-0.6B-4bit"
@@ -65,6 +67,7 @@ enum LocalModelDescriptor: String, CaseIterable, Identifiable {
         case .spokenly: return "\(variant) · 运行时 4-bit"
         case .nemotron35: return "Nemotron 3.5 ASR 0.6B · 8-bit"
         case .phonon2: return "Phonon-2 · MLX"
+        case .tinyASR: return "TinyASR · INT4"
         case .qwenMLX4Bit: return "Qwen3-ASR-1.7B · MLX 4-bit"
         case .qwenMLX8Bit: return "Qwen3-ASR-1.7B · MLX 8-bit"
         case .qwen06BMLX4Bit: return "Qwen3-ASR-0.6B · MLX 4-bit"
@@ -82,6 +85,7 @@ enum LocalModelDescriptor: String, CaseIterable, Identifiable {
         case .cohereNano: return "Cohere Transcribe 2 Nano"
         case .nemotron35: return "Nemotron 3.5 ASR 0.6B"
         case .phonon2: return "Phonon-2"
+        case .tinyASR: return "TinyASR"
         case .qwenMLX4Bit: return "Qwen3-ASR-1.7B · 4-bit"
         case .qwenMLX8Bit: return "Qwen3-ASR-1.7B · 8-bit"
         case .qwen06BMLX4Bit: return "Qwen3-ASR-0.6B · 4-bit"
@@ -342,11 +346,17 @@ final class LocalModelManager: ObservableObject {
         let manifestURL = modelRoot(for: model).appendingPathComponent("model-manifest.json")
         if let data = try? Data(contentsOf: manifestURL),
            let manifest = try? JSONDecoder().decode(LocalModelManifest.self, from: data),
-           manifest.modelID == model.modelID,
-           hasModelFiles(at: URL(fileURLWithPath: manifest.path)) { return manifest.path }
+           manifest.modelID == model.modelID {
+            let directory = URL(fileURLWithPath: manifest.path)
+            if model == .tinyASR {
+                return hasTinyASRFiles(at: directory) ? manifest.path : nil
+            }
+            if hasModelFiles(at: directory) { return manifest.path }
+        }
 
-        // Spokenly requires the pinned, verified MLX conversion from our downloader.
-        guard model != .spokenly else { return nil }
+        // TinyASR's Hub snapshots can contain unrelated training checkpoints.
+        // Both of these models require the verified files from our downloader.
+        guard model != .spokenly, model != .tinyASR else { return nil }
         // Keep recognizing older Hugging Face cache entries created by previous builds.
         let modelRoot = locations.directory(model, shared: true).appendingPathComponent("snapshots")
         guard let snapshots = try? FileManager.default.contentsOfDirectory(
@@ -381,6 +391,19 @@ final class LocalModelManager: ObservableObject {
         if !FileManager.default.fileExists(atPath: current.path),
            FileManager.default.fileExists(atPath: legacy.path) { return legacy }
         return current
+    }
+
+    nonisolated static func hasTinyASRFiles(at directory: URL) -> Bool {
+        // Cheap completeness check on the main thread. The downloader verifies SHA-256.
+        let sizes = [
+            "zh.tzf": 49_852_403, "en-ru-uk.tzf": 38_257_705,
+            "tinylid.bin": 4_443_098, "silero_vad.onnx": 2_204_103,
+        ]
+        return sizes.allSatisfy { name, size in
+            let url = directory.appendingPathComponent(name)
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            return values?.isRegularFile == true && values?.fileSize == size
+        }
     }
 
     private nonisolated static func hasModelFiles(at directory: URL) -> Bool {

@@ -21,9 +21,21 @@
 .venv-spark/bin/python -B -m unittest -v Tests.test_spokenly
 ```
 
+## TinyASR · INT4
+
+2026-12-30，Apple M5 / 16 GB，Python 3.12、tinyasr-kit 0.1.0、CPU 4 线程，自动识别、贪心解码。常驻进程往返 5 轮中位数：普通话 11.50 秒录音用时 143 ms，混说 8.13 秒用时 105 ms，英文 1.75 秒用时 22 ms。不含启动、整理或粘贴。混说样例将 `Open Typeless` 写成 `Open Type Luc`，因此不建议用这组结果推断混说准确率。
+
+`--engine tinyasr` 的模型目录为 `tinyASR/model-manifest.json` 中的 `path`。打包检查只需提前下载 TinyASR，使用系统 `say` 合成 48 kHz 普通话和 16 kHz 英文，分别验证手动指定语言和自动识别。
+
+```sh
+.venv-qwen-mlx/bin/python -B -m unittest Tests.test_tinyasr
+.venv-qwen-mlx/bin/python -B benchmarks/local_latency.py /path/to/tinyASR/models/0b8ad96c026b --engine tinyasr --rounds 5
+FNSAY_CHECK_WORKERS=1 FNSAY_CHECK_TINYASR=1 sh scripts/check.sh
+```
+
 ## 空闲后第一句
 
-结果卡中的「转写」从按下停录开始，到收到转写结果为止，**不含录音时长或整理**。点击转写时间旁的 ⓘ，可查看实际录音长度和分段耗时。Cohere 单独显示音频读取与重采样、模型识别。等待与通信是总耗时扣除停录和服务处理时间后的余量，可能包含等待模型启动、进程调度、队列、通信和界面回调，并不等于单独的排队时间。明细只用于当前结果，不另存录音或文字。
+结果卡中的「转写」从按下停录开始，到收到转写结果为止，**不含录音时长或整理**。点击转写时间旁的 ⓘ，可查看实际录音长度和分段耗时。Cohere 和 TinyASR 单独显示音频读取与重采样、模型识别。等待与通信是总耗时扣除停录和服务处理时间后的余量，可能包含等待模型启动、进程调度、队列、通信和界面回调，并不等于单独的排队时间。明细只用于当前结果，不另存录音或文字。
 
 针对空闲后第一句延迟，Cohere 在录音期间尝试[分块预读](qwen-integration.md)，不会在空闲时定时运行推理。明细中的「录音时首轮预读」表示扫描进度和首轮实际用时，不是转写耗时的一部分，100% 也不代表所有参数仍在物理内存中。
 

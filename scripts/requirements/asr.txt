@@ -1,3 +1,4 @@
+av==19.1.0
 miniaudio==1.71
 mlx==0.33.0
 mlx-audio==0.6.13
@@ -5,3 +6,4 @@ mlx-metal==0.33.0
 scipy==1.18.1
 sentencepiece==0.2.3
 sounddevice==0.5.6
+tinyasr-kit==0.1.0

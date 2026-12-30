@@ -15,7 +15,7 @@
 实际运行时分为两个可独立配置的阶段：
 
 ```text
-ASR provider（本地 MLX / OpenAI 兼容 API）
+ASR provider（本地 MLX 或 CPU / OpenAI 兼容 API）
                     ↓
 输出方式（原文直出 / 同语言整理 / 译成中文 / 译成英文）
                     ↓
@@ -36,7 +36,7 @@ Spokenly 以转写为草稿，每次并行核验最多 48 个 token，只保留�
 
 本地模型不接受设置界面中的任意字符串，统一由 `LocalModelDescriptor` 预定义目录管理。每个条目绑定模型 ID、运行环境和缓存检测逻辑，避免下载了应用无法启动的模型。
 
-发布包把 MLX Audio、Spark 和 Python 运行时放在 `.app/Contents/Resources/Runtimes`。模型权重按需下载到 `~/.cache/fnsay/models`；升级时可复用旧版模型目录及已有的 Hugging Face 缓存。
+发布包把 MLX Audio、TinyASR、Spark 和 Python 运行时放在 `.app/Contents/Resources/Runtimes`。模型权重按需下载到 `~/.cache/fnsay/models`；升级时可复用旧版模型目录及已有的 Hugging Face 缓存。
 
 `SpeechRecognitionServicing` 是唯一需要适配不同模型的边界。当前 Swift 应用中的实际接口位于 `Sources/FnSay/SpeechRecognitionService.swift`，概念如下：
 
@@ -56,6 +56,7 @@ protocol SpeechRecognitionServicing {
 - `cohere`: Transcribe 2 完整版和 Nano（均为 8-bit），使用各自的权重目录，逐字模式，不请求词级时间戳。
 - `nemotron`: NVIDIA Nemotron 3.5 ASR 0.6B 8-bit，使用模型语言提示进行中英文转写。
 - `phonon2`: 基于 Parakeet TDT v3 的英文专用语音识别模型，不支持中文。
+- `tinyasr`: 在语音进程中通过 `tinyasr-kit` 的原生绑定直接加载本地 INT4 权重，不启动 MLX 或按需联网。PyAV 将录音解码为 16 kHz 单声道；指定语言时直接使用 `zh-Hans` 或 `en`，自动模式由 TinyLID 和 Silero VAD 为整段录音选一种语言。下载器只取固定版本的 `zh.tzf`、`en-ru-uk.tzf`、`tinylid.bin`、`silero_vad.onnx` 压缩包，校验后写入清单，不复用可能只包含训练权重的共享快照。
 - `whisper`: 使用 `mlx-audio` 的 Base（中英文）及 Base.en（仅英文）。英文专用模型只覆盖当前有效语言，不覆盖双语偏好。
 - `vibevoice`: 实验性流式后端；当前 MPS 推理慢于实时，不作为默认引擎。
 - `browser`: 保留的零安装网页演示，调用 Web Speech API。

@@ -9,6 +9,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass, field
+from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -127,6 +128,45 @@ class RecordingPrefetch:
                     next_yield = time.monotonic() + self.SLICE
 
 
+class TinyASR:
+    """Use local files directly: the kit's high-level Transcriber can download on demand."""
+
+    def __init__(self, directory: Path):
+        from tinyasr_kit._native import LanguageIdentifier, Recognizer
+
+        vad = directory / "silero_vad.onnx"
+        self.identifier = LanguageIdentifier(directory / "tinylid.bin", vad, threads=4)
+        self.recognizers = {
+            code: Recognizer(directory / name, vad, paragraphs=None, threads=4)
+            for code, name in (("zh-Hans", "zh.tzf"), ("en", "en-ru-uk.tzf"))
+        }
+
+    def transcribe(self, samples, language):
+        if language:
+            code = {"Chinese": "zh-Hans", "English": "en"}.get(language)
+            if not code:
+                raise ValueError(f"TinyASR 不支持此口述语言：{language}")
+        else:
+            # TinyLID needs at most 30 seconds of speech. Skip silent windows
+            # without discarding the original audio for full-context decoding.
+            window = 60 * 16000
+            for start in range(0, len(samples), window):
+                detected = self.identifier.detect(samples[start:start + window], list(self.recognizers))
+                if detected:
+                    code = detected[0]
+                    break
+            else:
+                return "", None
+
+        words = []
+        for piece in self.recognizers[code].transcribe(samples, code, beam_size=1):
+            for word in piece:
+                if not word.get("join"):
+                    words.append(" ")
+                words.append(word["text"])
+        return "".join(words).strip(), "Chinese" if code == "zh-Hans" else "English"
+
+
 def prepare_whisper(model):
     # mlx-audio 0.5.3 looks for <|nospeech|>. These HF tokenizers use
     # <|nocaptions|> instead. The missing token resolves to EOS, so the
@@ -193,22 +233,28 @@ def main() -> None:
 
     with contextlib.redirect_stdout(sys.stderr):
         started = time.perf_counter()
-        if backend != "mlx" or engine not in ("qwen", "sensevoice", "whisper", "nemotron", "cohere", "phonon2"):
-            raise ValueError(f"不支持的 ASR 后端：{backend}/{engine}")
         import numpy as np
-        from mlx_audio.stt.utils import load_model
+        if engine == "tinyasr":
+            from tinyasr_kit import load_audio as load_tinyasr_audio
 
-        if engine == "sensevoice":
-            import sentencepiece  # noqa: F401 — mlx-audio otherwise silently skips the decoder
-        if engine == "cohere":
-            import mlx.core as mx
-            mx.set_cache_limit(64 * 1024 * 1024)
-        model = load_model(model_id)
-        if engine == "whisper":
-            prepare_whisper(model)
-        if engine == "sensevoice" and getattr(model, "_tokenizer", None) is None:
-            raise RuntimeError("SenseVoice 分词器未加载，请检查模型文件和 sentencepiece")
-        device = "mlx-gpu"
+            backend, device = "tinyasr", "cpu"
+            model = TinyASR(Path(model_id))
+        else:
+            if backend != "mlx" or engine not in ("qwen", "sensevoice", "whisper", "nemotron", "cohere", "phonon2"):
+                raise ValueError(f"不支持的 ASR 后端：{backend}/{engine}")
+            from mlx_audio.stt.utils import load_model
+
+            if engine == "sensevoice":
+                import sentencepiece  # noqa: F401 — mlx-audio otherwise silently skips the decoder
+            if engine == "cohere":
+                import mlx.core as mx
+                mx.set_cache_limit(64 * 1024 * 1024)
+            model = load_model(model_id)
+            if engine == "whisper":
+                prepare_whisper(model)
+            if engine == "sensevoice" and getattr(model, "_tokenizer", None) is None:
+                raise RuntimeError("SenseVoice 分词器未加载，请检查模型文件和 sentencepiece")
+            device = "mlx-gpu"
         load_seconds = time.perf_counter() - started
 
         # Warm the first audio inference and Metal kernels with a short silent
@@ -231,6 +277,8 @@ def main() -> None:
                     array for name, array in tree_flatten(model.parameters())
                     if not name.startswith(("word_timestamp_head.", "word_boundary_head."))
                 )
+            elif engine == "tinyasr":
+                model.transcribe(np.zeros(16000, dtype=np.float32), None)
             else:
                 silence = np.zeros(16000, dtype=np.float32)
                 transcribe(model, silence, None, engine)
@@ -279,7 +327,12 @@ def main() -> None:
                     timing = prefetch.take_timing() if prefetch else {"prefetch": "skipped"}
                     audio = load_audio(audio, sr=model.sample_rate)
                     timing["audio_seconds"] = round(time.perf_counter() - started, 3)
-                text = transcribe(model, audio, language, engine)
+                if engine == "tinyasr":
+                    audio = load_tinyasr_audio(audio)
+                    timing["audio_seconds"] = round(time.perf_counter() - started, 3)
+                    text, language = model.transcribe(audio, language)
+                else:
+                    text = transcribe(model, audio, language, engine)
             if prefetch:
                 prefetch.last_use = time.monotonic()
             send({

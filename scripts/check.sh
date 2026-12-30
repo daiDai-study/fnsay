@@ -24,7 +24,7 @@ if [ "${FNSAY_CHECK_WORKERS:-0}" = 1 ]; then
     ln -s "$bundle/Resources" "$contents/Resources"
     cp .build/checks/check "$contents/MacOS/FnSay"
     say -v Samantha -o "$probe_dir/english.wav" --file-format=WAVE --data-format=LEI16@16000 "Hello, what is your name?"
-    if [ "${FNSAY_CHECK_NEW_ASR:-0}" = 1 ] || [ "${FNSAY_CHECK_DEFAULTS:-0}" = 1 ]; then
+    if [ "${FNSAY_CHECK_NEW_ASR:-0}" = 1 ] || [ "${FNSAY_CHECK_DEFAULTS:-0}" = 1 ] || [ "${FNSAY_CHECK_TINYASR:-0}" = 1 ]; then
         say -v Tingting -o "$probe_dir/mandarin48.wav" --file-format=WAVE --data-format=LEI16@48000 \
             "请把今天下午三点半的会议改到明天上午十点，记得通知产品和设计团队。"
     fi
